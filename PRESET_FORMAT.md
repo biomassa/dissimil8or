@@ -39,7 +39,8 @@ Units:
 - CV source: −4 Off, −3 to −1 the channel's CV A–C, 0–23 inputs 1A–8C.
   Amount: −100 to 100.
 - Time Lock tempo: 0 channel 1's (on channel 1, Own), 1 Own, 2 Speed,
-  3 MIDI clock, 4 CV clock. Speed: 0.1%
+  4 CV clock. 3 was MIDI clock in earlier releases and is read as 1 Own.
+  Speed: 0.1%
   from 100%, −750 to 3000. Input: the CV clock's source, as CV source.
   Pulses: the CV clock's pulses a beat, 0 for 4. Absent numbers are 0, and
   input −4.
@@ -67,8 +68,9 @@ no `MixFX` lines, means the defaults.
 - Algo: 0–9 for DEP-5 algorithms 1–9 and 11. Decay: 0.1 s, 2–100.
 - Time: 1/16, 1/8T, 1/16D, 1/8, 1/4T, 1/8D, 1/4, 1/2T, 1/4D, 1/2, 1/1 as
   0–10. Low cut: Off, 20, 50, 100, 200, 400, 800 Hz as 0–6. High cut: 1, 2,
-  3, 5, 8, 12 kHz, Off as 0–6. Tempo: 0 MIDI clock, 1–8 a channel's Time
-  Lock tempo, 9–209 for 40–240 BPM.
+  3, 5, 8, 12 kHz, Off as 0–6. Tempo: 1–8 a channel's Time Lock
+  tempo, 9–209 for 40–240 BPM; the default is 89, 120 BPM. 0 was MIDI clock
+  in earlier releases and is read as 120 BPM.
 - CV source and amount as above.
 
 Format 1 used `Grain` and `GrainCV` with no channel number: the playing

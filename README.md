@@ -6,12 +6,11 @@ An unofficial firmware extension for the Rossum Electro-Music Assimil8or, based 
 * A three-band EQ and high-pass filter on every channel, with an EQ of its own for any zone and CV control of every band.
 * A multimode filter on every channel, or on any zone alone: low-pass, band-pass, high-pass and notch at 12 or 24 dB per octave, band stop and a dual low-pass/band-pass, with resonance and CV control of cutoff, resonance, the type's extra setting and the type.
 * Grain mode: a channel or stereo pair plays its sample as up to eight overlapping grains, for stretching, freezing and scattering, with CV control of eight parameters.
-* Time Lock: change a drum loop's pitch without changing its timing. The tempo source is set per channel: the loop's own tempo, a percentage of it, MIDI clock or a CV clock. Channels 2–8 can use channel 1's setting.
+* Time Lock: change a drum loop's pitch without changing its timing. The tempo source is set per channel: the loop's own tempo, a percentage of it or a CV clock. Channels 2–8 can use channel 1's setting.
 * Compressors: one on every channel and one on the mix outputs, with drive, makeup gain, parallel mix and a sidechain from another channel or the Sample input.
-* Reverb and delay sends on the mix outputs: reverb, gated reverb and chorus algorithms modeled on the Roland DEP-5, and a ping-pong delay synced to MIDI clock or a channel's Time Lock tempo, with low and high cut on every repeat. Sends and effect settings take CV.
+* Reverb and delay sends on the mix outputs: reverb, gated reverb and chorus algorithms modeled on the Roland DEP-5, and a ping-pong delay synced to a channel's Time Lock tempo or a set BPM, with low and high cut on every repeat. Sends and effect settings take CV.
 * Resample: record a channel's own output straight into one of its zones.
 * Presets keep the EQ, filter, grain, Time Lock, compressor and effect settings, in files Rossum's software still loads.
-* MIDI remote control (with a Locutus): read and edit presets, browse the card, audition and assign samples, drive the panel and read the display. The protocol is documented so anyone can write an editor.
 
 All original features remain. The new pages sit behind a second press of the Mutate, Pitch, Envelope, Phase Mod and Pan/Mix buttons, and Rossum's software can be loaded again at any time.
 
@@ -49,11 +48,9 @@ Each release loads presets saved by earlier releases. A preset saved by a
 newer release can lose some settings in an older one. The changelog lists
 these cases.
 
-## Writing an editor
+## Preset files
 
-[PROTOCOL.md](PROTOCOL.md) is the complete MIDI System Exclusive protocol, with a
-runnable example. [PRESET_FORMAT.md](PRESET_FORMAT.md) lists the lines this firmware adds
-to preset files.
+[PRESET_FORMAT.md](PRESET_FORMAT.md) lists the lines this firmware adds to preset files.
 
 ## Building from source
 
@@ -84,7 +81,7 @@ inside it. Open it in a browser and use it as above.
 ## File layout
 
 - `src/` the overlay: C and assembly that replace a reclaimed region of the stock image
-- `ext/` the extension image the module loads from the card: the editor commands, grain mode, the Filter page and Time Lock
+- `ext/` the extension image the module loads from the card: grain mode, the Filter page, Time Lock, the mix effects and Resample
 - `src/stock_abi.ld` the stock addresses the code links against; `src/patch_layout.json` the instructions the patch replaces
 - `tools/make_patch.py` builds the patch; `patcher.py` and `web/` apply it
 

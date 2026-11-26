@@ -1,6 +1,6 @@
 # Source and licensing
 
-The extension's code, tools, protocol and preset documentation, and the new
+The extension's code, tools, preset documentation, and the new
 features guide are provided under [MIT](LICENSE).
 
 Grain mode's window shapes, stereo spread and grain stealing follow

@@ -1,8 +1,8 @@
 # Changelog
 
-Versions are MAJOR.MINOR.PATCH. Major: breaks presets or the editor
-protocol. Minor: features. Patch: fixes. The version is shown in the patcher
-and under **Utilities > About this Module**.
+Versions are MAJOR.MINOR.PATCH. Major: breaks presets. Minor: features.
+Patch: fixes. The version is shown in the patcher and under
+**Utilities > About this Module**.
 
 ## Unreleased
 
@@ -11,6 +11,28 @@ and under **Utilities > About this Module**.
 - Renamed to dissimil8or, a fork of the Tallent Edition 1.2.2 by Brandon
   Tallent. Versions start again at 1.0.0. The About screen reads
   `dissimil8or Rev v1.0.0`, and the patcher saves `dissimil8or-<version>.zip`.
+- The delay's Tempo starts at 120 BPM.
+- A resampled take that finds the channel's zones full stays on the card.
+  It is no longer deleted at the next save.
+- Presets: a Time Lock Tempo of MIDI clock loads as Own, and a delay Tempo
+  of MIDI clock plays at 120 BPM. Saving writes Own for Time Lock. The
+  delay keeps its old setting until you change its Tempo.
+- Earlier releases load presets saved by this one. Their delay follows MIDI
+  clock when the preset's mix effects were never changed or its delay Tempo
+  is still an old MIDI clock setting; with no MIDI clock coming in, they
+  keep the delay's last time (120 BPM after power-up).
+
+### Removed
+
+- MIDI remote control (System Exclusive, with a Locutus): reading and
+  editing presets, browsing the card, auditioning samples, pressing
+  buttons and reading the display from a computer. `PROTOCOL.md` is gone.
+  MIDI notes, controllers and program changes work as in Rossum's
+  software.
+- Automation of channel, EQ and grain settings over MIDI.
+- Installing software and extensions over MIDI, and the trial start that
+  checked a new install. Install with **Utilities > Load Software**.
+- MIDI clock as a Time Lock Tempo and as the delay's Tempo.
 
 ### Fixed
 

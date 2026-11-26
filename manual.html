@@ -181,7 +181,6 @@ footer p { margin-bottom:.6rem; }
 <li><a href="#mix-comp-page">Mix Comp Page</a></li>
 </ol></li>
 <li><a href="#utilities">Utilities</a></li>
-<li><a href="#midi-remote-control">MIDI Remote Control</a></li>
 </ol></li>
 </ol>
 </nav>
@@ -198,7 +197,6 @@ footer p { margin-bottom:.6rem; }
 <li>An Assimil8or running software 3.04. If yours is running something earlier, update it first.</li>
 <li>Your micro SD card.</li>
 <li>A computer with a web browser.</li>
-<li>For MIDI remote control only: a Locutus MIDI expander.</li>
 </ul>
 
 <h3 id="installation">Installation</h3>
@@ -211,7 +209,7 @@ footer p { margin-bottom:.6rem; }
 <li>When you see the success message, turn the encoder and then click it to reboot your Assimil8or with the new software.</li>
 <li>Leave the card where it is. Shortly after the restart, the top line of the display will read <samp>Extension installed</samp>. You’re done.</li>
 </ol>
-<p class="note"><b>Note</b> If the top line reads <samp>Extension not found</samp> instead, the “ext-” file wasn’t on the card. Copy it to the root level of the card and restart. (The EQ works without it. The Grain pages and MIDI remote control don’t.)</p>
+<p class="note"><b>Note</b> If the top line reads <samp>Extension not found</samp> instead, the “ext-” file wasn’t on the card. Copy it to the root level of the card and restart. (The EQ works without it. The Grain pages don’t.)</p>
 
 <h3 id="going-back">Going Back</h3>
 <p>To return to Rossum’s software at any time, load their original “app” file with <b>Utilities &gt; Load Software</b>. Your presets will still be there, and will still load.</p>
@@ -227,13 +225,11 @@ footer p { margin-bottom:.6rem; }
 <div><dt>Grain Mode</dt><dd>A channel (or stereo pair) plays its sample as up to eight overlapping grains, for time stretching, freezing, smearing and scattering. Grains can be shaped from struck hits to backwards swells, and stereo grains spread out as they scatter.</dd></div>
 <div><dt>CV Control of Grains</dt><dd>Eight of the grain parameters can be controlled via a CV input.</dd></div>
 <div><dt>Filter</dt><dd>A multimode filter for each channel, or for any zone on its own: low-pass, band-pass, high-pass and notch at 12 or 24&nbsp;dB per octave, Band Stop and Dual L/BP, with resonance and CV control of cutoff, resonance, Extra and type.</dd></div>
-<div><dt>Time Lock</dt><dd>Change the pitch of a drum loop without changing its timing: every hit stays where it was in time. The timing can follow the loop’s own tempo, a percentage of it, MIDI clock or a CV clock. Works on every channel, with nothing to prepare.</dd></div>
+<div><dt>Time Lock</dt><dd>Change the pitch of a drum loop without changing its timing: every hit stays where it was in time. The timing can follow the loop’s own tempo, a percentage of it or a CV clock. Works on every channel, with nothing to prepare.</dd></div>
 <div><dt>Compressors</dt><dd>A compressor on every channel and on the mix outputs, with drive, makeup gain, parallel mix and a sidechain from another channel or the Sample input.</dd></div>
 <div><dt>Reverb and Delay</dt><dd>Two effect sends on the mix outputs: reverb, gated reverb and chorus algorithms modeled on the Roland DEP-5, and a tempo-synced ping-pong delay with low and high cut on every repeat. Sends and effect settings take CV.</dd></div>
 <div><dt>Resample</dt><dd>Record a channel’s own output (envelope, Bit Depth, EQ, grains and all) straight into one of its zones.</dd></div>
 <div><dt>High Contrast Display</dt><dd>An optional display mode that draws everything in white.</dd></div>
-<div><dt>MIDI Remote Control</dt><dd>With a Locutus installed, a computer can read and edit presets, browse the card, audition and assign samples, press buttons, read the display and more. The messages are published so that anyone can write an editor.</dd></div>
-<div><dt>Automation via MIDI</dt><dd>A sequencer can sweep channel, EQ and grain parameters from its tracks.</dd></div>
 </dl>
 
 <h3 id="changes">Changes to Existing Features</h3>
@@ -347,9 +343,8 @@ footer p { margin-bottom:.6rem; }
 <h3 id="pitch-button">Pitch Button</h3>
 <h4 id="time-lock">Time Lock</h4>
 <div class="screen">
-<figure><img alt="The Time Lock page on the display, following MIDI clock" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAADhElEQVR42u2cMVLcMBRAdQTKLTlCcgQ6JhVDR8neJEPJCTJDkzukyh24AAUFRQ5BQ5wwY4wlfX3JsvS9fm80O17j9a71rP9lLNndv967z9x9vxvK8cdxKBe/L4Zy/nQ+lMPLYSjOMq9ueyAAAQhAQF8BY0EA7I+3m4f3MgtBD7fHofy6/DaUxy9fh/LncPhXzs7sHstGBcwWEEALoAUgAAF7EQAAYJ2fj/Myrpwu+B/xPxvcJvZ1ws/w9xDbW4Pc85np+vD2V9cLNAhVHKxBoV405oIbK0+CTjKmVoK1b1iA/BWzLYNtwkbt+2+nlb6agOTbZAjSC5CDlYHabx6CpmelMjhUFGDAgQ0BWdG5VggykAPC4b61gLFeigUUJ+HevaC89R0ECDlAzuH6bmg/B5puaI0kDADQNdH7YQ76X+NBNwHjKz66CZj+74la6tMCEIAABCCgSzcUATV5/l8AAQAAAABmEEbGJYcAZd2bhLSG2FuXM0IreYcdGgmwcVd9IxdiscrNGiKHgMoCYuHeueiwLXvjSk4rBDlXMoodATUFuJwhciThRQKEKK+vX7qhACB0kJ6erZXdCfA1jGumC0FnskKlYH+fMv5NbH/ocnQal+JPwV3J92jL79qOBzw7/pgJYbmNAGmYeGo4gb4S5XvjQUmFF2IFAoT1wsf135LbAk5BQPC1QIBflcEWI2/WUUBWCPJfF+WAugKC1R1cE2uCWQKUA2oWtoB1BSgXVhKwpAXoa7mugORmawkQkvCSEFSWA5T1eAoClN3Qxkk4OIlO6DgWdENXF8CFGFfCOxYAsIc4w+BcBADA3ni7PQYLNdNOwHzN1TUCWgt4f5TfR0FArxaAgB45YHLuE4IQsO8cgIA+LYAcYCUEIYALMfAR5lZonvoZnOPnzD1627yA2XLZ0//lfcJSAfLTnjWPx4VFIUgvgBDUuQXQFOoL8JOtMKeMuXkzpFuSZUFG/xYBKgHJHJAlgBwAALAt5PG9+tG/yRl01X/qtifp1RWQnEFXpfa3N0lPWfuxYe/J0ff6g1y1sSZPzK0KSP4g4TAahKCKAjpM0pNb8XIBa7QGeZKefFYK58SKk/Tkwbn+LJ9tCShLiU3niAkClFM+zQrIqn2Lk/RivyOYeHOTcINuaLD5Ck/jNzdJDwAAAABgLZimigAAAAAAAAAAAAAAAAAAAAAAAKjCX+IT+c1mgjt2AAAAAElFTkSuQmCC" width="256" height="256"><figcaption>The Time Lock page</figcaption></figure>
 <div>
-<p>Normally, raising a loop’s pitch also speeds it up. With Time Lock on, the pitch still follows the Pitch setting, pitch CV, FM and the keyboard, but the timing of the loop’s hits stays the same. The timing follows a tempo of your choosing: the loop’s own, a percentage of it, or a MIDI or CV clock.</p>
+<p>Normally, raising a loop’s pitch also speeds it up. With Time Lock on, the pitch still follows the Pitch setting, pitch CV, FM and the keyboard, but the timing of the loop’s hits stays the same. The timing follows a tempo of your choosing: the loop’s own, a percentage of it, or a CV clock.</p>
 <p>Press <kbd>Pitch</kbd> again on the Pitch page for the Time Lock page. Press it once more to go back to the Pitch page.</p>
 </div>
 </div>
@@ -361,7 +356,6 @@ footer p { margin-bottom:.6rem; }
 <li><b>Ch 1</b> follows channel 1’s Tempo, clock included. It’s the default on channels 2 to 8, and doesn’t appear on channel 1.</li>
 <li><b>Own</b> plays the loop at the tempo it was recorded at.</li>
 <li><b>Speed</b> plays it at a percentage of that.</li>
-<li><b>MIDI clock</b> follows MIDI clock at the MIDI input, 24 pulses per beat.</li>
 <li><b>CV clock</b> follows pulses at a CV input.</li>
 </ul>
 To make a channel follow channel 1 again, highlight Tempo, hold the encoder down and let it go.</dd></div>
@@ -375,7 +369,7 @@ To make a channel follow channel 1 again, highlight Tempo, hold the encoder down
 <figure><img alt="The Time Lock page on channel 5, following channel 1" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAADyUlEQVR42u2cIW/bQBSADQMNAwNXtrCFLWwKisIa1rCFTfkFU9EUNGlkUkmloWloGpo0MmlkUsmkkYKAgoGBgYGBku5pkTLXPr872xffOfk+PVWJ66TJ+3zvzvWdk/XtOrnP+fNzidWLlcTy5VJi8XohMb+cS8zeziQm7ycS449jidHnkcTw61Di5NuJxOB6ING/6UukP1OJ3u+eRHqTJu1wm3QGBCAAAQgIK2AXCIDj4+70Yhu5ErR+tpJ49XQpcXG2kHhzOpd4N51JfHgykfj0eCzx5dFI4urhUOL7gxOJzWAg8aPfl/iVphJ/ej2J7fZg3zRaAbkHCKAF0AIQgIBjEQAAEDuXV/nYbcw+KL6k+FrjPmV/TvkYxXcoe7cWepf7ZLeb95/OGmhQUmzMoJIXF3PGnR0PgkAyslaM2Y9YgP4ncnsa20Qc2S8+zSZ9bwKsT60lyF2AXqwiyH7rJSh7VDoWB48CInAQh4BK1dlXCYqgDzCX+7YF7PJSW0DtTjj0KKja9gAClD5A78Pdh6HhHLgMQ310wgAAQTv6YpmD8Od4EEzA7ic+ggnI/u+JLIVpAQhAAAIQEGQYigCfbP4FIAAAAAAgGpSZcdYpQJWuTYJdQ9nTpMoMLesVdmhJQBxX1TtyIlaW3EpT5BDgWUBZuU+S0mlb8c0rOawSlCR1ZrEjwKeApMoUOTrhRgKUKu+eX4ahAKAMkK43zYM0NhVg3GJNeigBxYvYxanLpcu4HH5lfCv9Gm39q7bFXBs3Gg/5IAK0aeK26QTuSdSvjRsl1TwRK8v17ldlJuJpAQcrQC9HBymgUgkq/vRTgoz5jVyA44Sahi0AAfa0tinAupu3TjhmAY55jFqAdRgauQDjtL6ywVKNYWgbAjgR40wYAA63zjA5FwEAcGzcnS2MQWbaE5DfMp0hoG0B21v5/Q8EhGoBCAjRB2SOfUoQAo67D0BAmBZAHxBLCUIAJ2JQRFlb4XLXT+MavyS6W29HLyD3uN7d//X3hKYC9Ls9u9weFxqVIHcBlKDALYCm4F9AsbNV1pSxNi+HdkmyXpFxf4oAJwHWPqCSAPoAAIBuoc/vdZ/9a11B5/2jdnuRnl8B1hV0XrLfvUV6jtkvm/ZunX3v/iX32litB2ZXBVg/kPI1WihBHgUEWKSnt+LmAvbRGvRFevpRqRwTe1ykp0/OLa7y6ZaAel1iq2vEFAGOSz6jFVAp+zEu0iv7HMaOt2on3MIw1Nh8lbvxR7dIDwAAAABgX7BMFQEAAAAAAAAAAAAAAAAAAAAAAOCFvzsQ4L6rTDCFAAAAAElFTkSuQmCC" width="256" height="256"><figcaption>Following channel 1</figcaption></figure>
 <div>
 <p>Set channel 1’s Tempo to the clock and every channel left on <b>Ch 1</b> follows it. They share one clock, so they all play at the same tempo and in step with each other. Any channel can choose its own Tempo instead.</p>
-<p>A clock sets the tempo from its second pulse. After that, the module averages four beats of pulses, which smooths out MIDI timing. A jump in tempo of a fifth or more takes effect within two pulses; a smaller change settles over four beats.</p>
+<p>A clock sets the tempo from its second pulse. After that, the module averages four beats of pulses, which smooths out uneven timing. A jump in tempo of a fifth or more takes effect within two pulses; a smaller change settles over four beats.</p>
 </div>
 </div>
 <p>A note starts the loop in time with the clock. Between pulses, playback continues at the clock’s tempo, so a pulse that arrives a little late barely moves the hits.</p>
@@ -407,7 +401,7 @@ To make a channel follow channel 1 again, highlight Tempo, hold the encoder down
 </ul>
 <p>Sample Start and End, loops and the envelope work as usual. A stereo pair locks together.</p>
 <p class="note"><b>Note</b> Time Lock is made for rhythmic material: drum loops, breaks, percussion. On long sustained sounds you’ll hear the joins. Far from the original pitch or tempo it turns into an effect: grainy and buzzy a couple of octaves up, thuds and clicks a few octaves down. The timing always holds. Time Lock doesn’t apply to a channel in Grain Mode or one playing in Reverse.</p>
-<p class="note tip"><b>A tip</b> Put a break on a channel, enable Time Lock, set channel 1’s Tempo to MIDI clock, and play the break from the keyboard: each key plays it at its own pitch, all in time with your sequencer.</p>
+<p class="note tip"><b>A tip</b> Put a break on a channel, enable Time Lock, set channel 1’s Tempo to CV clock with your sequencer’s clock patched in, and play the break from the keyboard: each key plays it at its own pitch, all in time with your sequencer.</p>
 
 <h3 id="envelope-button">Envelope Button</h3>
 <h4 id="filter-page">Filter Page</h4>
@@ -607,8 +601,7 @@ The return is silent for about a millisecond after a change of algorithm.</dd></
 <div><dt>Level</dt><dd>The delay’s return level, from 0 to 100%.</dd></div>
 <div><dt>Tempo</dt><dd>What Time follows, and the tempo it plays at now:
 <ul>
-<li><b>MIDI</b> follows MIDI clock at the MIDI input.</li>
-<li><b>Ch 1</b> to <b>Ch 8</b> follows that channel’s Time Lock tempo: its loop’s own tempo, Speed, MIDI clock or a CV clock, as set on its Time Lock page. Time Lock needn’t be enabled.</li>
+<li><b>Ch 1</b> to <b>Ch 8</b> follows that channel’s Time Lock tempo: its loop’s own tempo, Speed or a CV clock, as set on its Time Lock page. Time Lock needn’t be enabled.</li>
 <li><b>40 BPM</b> to <b>240 BPM</b> is a set tempo.</li>
 </ul>
 <b>--</b> shows when the clock has stopped. The delay keeps its last time until the clock starts again.</dd></div>
@@ -641,27 +634,13 @@ The return is silent for about a millisecond after a change of algorithm.</dd></
 </div>
 </div>
 
-<h3 id="midi-remote-control">MIDI Remote Control</h3>
-<p>If your Assimil8or has a Locutus MIDI expander, dissimil8or responds to a set of System Exclusive messages that let a computer or sequencer do nearly everything you can do from the front panel, and a few things you can’t:</p>
-<ul>
-<li>Read and edit every parameter of the current preset, including the EQ, filter and grain settings, and save it.</li>
-<li>Browse the folders on the SD card, audition samples, and assign them to zones.</li>
-<li>Draw the waveform of any zone or file.</li>
-<li>Press buttons, turn the encoder, and read the display.</li>
-<li>Start and stop sampling and resampling.</li>
-<li>Sweep channel, EQ and grain parameters from a sequencer track.</li>
-</ul>
-<p>All of the messages are documented, with the source code, at <a class="address" href="https://github.com/brandon-tallent/assimil8or-extended-firmware">github.com/brandon-tallent/assimil8or-extended-firmware</a>, so that anyone can write an editor.</p>
-<p>None of this changes the way Assimil8or responds to ordinary MIDI notes and controllers.</p>
-<p class="note"><b>Note</b> A message can change a parameter while you’re looking at it. The display will follow along.</p>
-
 <h3>Support</h3>
 <p>All other features work as described in Rossum’s documentation.</p>
 </main>
 
 <footer>
 <p>Problems and questions: <a class="address" href="https://github.com/brandon-tallent/assimil8or-extended-firmware/issues">github.com/brandon-tallent/assimil8or-extended-firmware/issues</a></p>
-<p>Source code and the MIDI messages: <a class="address" href="https://github.com/brandon-tallent/assimil8or-extended-firmware">github.com/brandon-tallent/assimil8or-extended-firmware</a></p>
+<p>Source code: <a class="address" href="https://github.com/brandon-tallent/assimil8or-extended-firmware">github.com/brandon-tallent/assimil8or-extended-firmware</a></p>
 <p><a href="https://brandon-tallent.github.io/assimil8or-extended-firmware/">Install dissimil8or</a></p>
 </footer>
 </div>
