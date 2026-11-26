@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from patcher import MAX_DOWNLOAD_BYTES, apply_patch, decode_patch, load_layout, sha256
 
-PATCH_NAME, PAGE_NAME = "assimil8or.a8patch", "assimil8or-patcher.html"
+PATCH_NAME, PAGE_NAME = "assimil8or.a8patch", "dissimil8or-patcher.html"
 SCRIPT_MARKER = "<!-- PATCHER_SCRIPT -->"
 VERSION_MARKER = "{{VERSION}}"
 

@@ -1,6 +1,7 @@
-# Assimil8or firmware - Tallent Edition
+# dissimil8or
 
-An unofficial firmware extension for the Rossum Electro-Music Assimil8or:
+An unofficial firmware extension for the Rossum Electro-Music Assimil8or, based on the
+[Tallent Edition](https://github.com/brandon-tallent/assimil8or-extended-firmware) by Brandon Tallent:
 
 * A three-band EQ and high-pass filter on every channel, with an EQ of its own for any zone and CV control of every band.
 * A multimode filter on every channel, or on any zone alone: low-pass, band-pass, high-pass and notch at 12 or 24 dB per octave, band stop and a dual low-pass/band-pass, with resonance and CV control of cutoff, resonance, the type's extra setting and the type.
@@ -22,7 +23,7 @@ See the [New Features Guide](https://brandon-tallent.github.io/assimil8or-extend
 
 1. Download **Assimil8or software v3.04** (`app-v304-260610.zip`) from the Downloads section of
    [Rossum's Assimil8or page](https://www.rossum-electro.com/products/assimil8or/). There is no need to unzip it.
-2. Open the patcher above and select that zip. `assimil8or-tallent-edition-<version>.zip` downloads automatically.
+2. Open the patcher above and select that zip. `dissimil8or-<version>.zip` downloads automatically.
 3. Unzip it and copy both files, `app` and `ext-….bin`, to the top level of your micro SD card.
 4. With the card in the front panel slot, use **Utilities > Load Software** and reboot as for any software update.
 5. Leave the card in. Shortly after the restart the top line of the display reads `Extension installed`.
@@ -37,7 +38,7 @@ To go back, load Rossum's own `app` with **Utilities > Load Software**.
 
 The patcher shows the version at the top of the page. On the module, go to
 **Utilities > About this Module**: the line under `SW Rev` reads
-`Tallent Edition Rev v1.2.0`. A version ending in `-dev` is a build between
+`dissimil8or Rev v1.0.0`. A version ending in `-dev` is a build between
 releases.
 
 [CHANGELOG.md](CHANGELOG.md) lists the changes in each release.
@@ -77,7 +78,7 @@ Build the patcher page:
 A8_STOCK_APP=/path/to/app-v304-260610.zip make release
 ```
 
-This writes `dist/assimil8or-patcher.html`, the patcher page with your build
+This writes `dist/dissimil8or-patcher.html`, the patcher page with your build
 inside it. Open it in a browser and use it as above.
 
 ## File layout

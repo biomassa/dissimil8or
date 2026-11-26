@@ -41,7 +41,7 @@ const u8 patch_version[PATCH_VERSION_BYTES] = {
 };
 /* The About screen's version line (prefs.c). The development flag is only
  * in Identify. */
-const char patch_version_text[] = "Tallent Edition Rev v" VERSION_NUMBER(PATCH_VERSION_MAJOR) "." VERSION_NUMBER(PATCH_VERSION_MINOR)
+const char patch_version_text[] = "dissimil8or Rev v" VERSION_NUMBER(PATCH_VERSION_MAJOR) "." VERSION_NUMBER(PATCH_VERSION_MINOR)
     "." VERSION_NUMBER(PATCH_VERSION_PATCH);
 struct counters counters;
 u32 boot_mode, boot_trial_failed;
