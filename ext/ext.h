@@ -161,6 +161,14 @@ u32 timelock_guess(const u8 *sample, u32 span, u32 rate);
 u32 grain_playing_channel(void); /* grains.c: PRESET_CHANNELS and above when off */
 u32 timelock_beat_q8(u32 channel);
 
+/* direction.c: Reverse CV and loop direction, from the audio hook. */
+void direction_frame(s32 *mix, const s32 *steps);
+void direction_foreground(void);
+void direction_init(void);
+int direction_active(void);
+int direction_down(u32 channel);   /* the voice plays toward Sample Start */
+void direction_page_init(void);    /* direction_page.c: the Direction page, after EQ CV on Mutate */
+
 /* resample.c: a channel's output recorded into one of its zones. */
 void resample_button(u32 channel);
 void resample_foreground(void);

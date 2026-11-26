@@ -4,7 +4,9 @@
  * patch_grain_capture_steps replaces the first instruction of the stock
  * playhead stage. q4/q5 hold the eight channels' pitch steps for this frame,
  * after pitch CV, FM and Aliasing; r5 is dead until the stage's last
- * instruction sets it.
+ * instruction sets it. d1 holds the stage's channel bits (patch.h,
+ * STAGE_*), built for it alone: only the stage reads its loop byte. d18 is
+ * dead until the replaced instruction loads it.
  *
  * patch_grain_mix_stage follows the convolution. q4/q5 hold the eight
  * rendered samples before channel effects; r4 and the flags are dead. The
@@ -27,6 +29,13 @@ patch_grain_capture_steps:
     movw	r5, #:lower16:patch_grain_steps
     movt	r5, #:upper16:patch_grain_steps
     vst1.32	{d8-d11}, [r5]
+    movw	r5, #:lower16:patch_stage_bits
+    movt	r5, #:upper16:patch_stage_bits
+    vst1.8	{d1}, [r5]
+    movw	r5, #:lower16:patch_stage_unloop
+    movt	r5, #:upper16:patch_stage_unloop
+    vld1.8	{d18}, [r5]
+    vbic	d1, d1, d18
     vld1.32	{d18-d21}, [r2 :128]!
     b	audio_advance_channel_playheads + 4
 

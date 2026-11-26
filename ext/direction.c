@@ -1,0 +1,229 @@
+#include "ext.h"
+
+/* Direction: Reverse CV and the loop's direction, by moving the stock
+ * voice's playhead from the audio hook, as Time Lock does. The stock voice
+ * keeps its sample, interpolation, envelope and level.
+ *
+ * A note reads its channel's Reverse CV as it starts (above 1.5 V, until it
+ * falls below 0.75 V): a reversed note plays from Sample End down to Sample
+ * Start, everything mirrored, in the buffer stock chose, so with stock
+ * Reverse on it plays stock's reversed region the other way. The loop plays
+ * Forward (as stock), Backward (play in, then go round the loop the other
+ * way) or Ping-pong (play in, then turn at both ends), mirrored on a
+ * reversed note. When the loop stops (a gated loop let go) the note keeps
+ * its way and plays out; down at Sample Start it fades and ends.
+ *
+ * A controlled channel's loop is taken out of the stock stage (grain.S,
+ * patch_stage_unloop), and the hook goes round or turns itself, before the
+ * stage would read past the loop's end. The voice reads frame p + step
+ * after a write of p, so a write aims a step short of where the next frame
+ * should read. A jump round the loop splices: the step it makes in the
+ * output is carried as an offset that decays, as stock's own loop splice.
+ *
+ * Channels with Time Lock on are left alone. The hook runs after Time Lock
+ * and grain mode, which read where the voice read this frame. */
+
+#define PLAYHEAD_VECTOR       0x9ffff9c0u /* AUDIO_RENDER_PLAYHEAD_VECTOR_BASE: Q32 frames */
+#define PLAYHEAD_BYTES        8u
+/* The voice block the stage latched for each channel (1/32 frames). */
+#define VOICE_START           0x9ffff520u
+#define VOICE_LOOP_START      0x9ffff540u /* low bits: flags */
+#define VOICE_LOOP_LENGTH     0x9ffff560u
+#define VOICE_END             0x9ffff580u /* low bits: the zone */
+#define VOICE_FRACTION_SHIFT  5u
+#define VOICE_ENDED           0x9ffff8e8u /* a byte a channel: 0xff once past its end */
+#define VOICE_ENDED_YES       0xffu
+#define REVERSE_HIGH          9830        /* 1.5 V: a note starts reversed */
+#define REVERSE_LOW           4915        /* 0.75 V: until it falls below */
+#define EDGE_FRAMES           4u          /* the cubic reads around a position */
+#define END_FADE_FRAMES       96u         /* 2 ms where a note runs out at Sample Start */
+#define SPLICE_DECAY_SHIFT    6u          /* the splice offset loses 1/64 a frame */
+#define INPUT_NONE            0xffu
+#define Q31_MAX               0x7fffffff
+#define Q31_MIN               (-Q31_MAX - 1)
+
+struct direction_table { u8 on[PRESET_CHANNELS], pair[PRESET_CHANNELS], input[PRESET_CHANNELS], loop[PRESET_CHANNELS]; };
+static struct direction_table tables[2];
+static volatile u32 live;
+static u32 active;
+
+enum { VOICE_IDLE, VOICE_PLAYING, VOICE_PARKED };
+struct voice {
+    u8 state, reversed, down, inside; /* down: playing toward Sample Start; inside: in the loop */
+    u8 splice;                        /* a jump was written: the next frame splices */
+    u32 fade, fade_frames;            /* frames left of the run-out fade, and its length */
+    s32 offset[2], last[2][2];        /* the splice offsets; the last two outputs */
+};
+static struct voice voices[PRESET_CHANNELS];
+static u8 high[EQ_CV_INPUTS];
+
+static inline s64 playhead_get(u32 c)
+{
+    u32 at = PLAYHEAD_VECTOR + c * PLAYHEAD_BYTES;
+    return (s64)(((u64)REG32(at + 4u) << 32) | REG32(at));
+}
+static inline void playhead_set(u32 c, s64 value)
+{
+    u32 at = PLAYHEAD_VECTOR + c * PLAYHEAD_BYTES;
+    REG32(at) = (u32)value;
+    REG32(at + 4u) = (u32)((u64)value >> 32);
+}
+static inline s64 frames_q32(u32 frame) { return (s64)frame << 32; }
+static inline u32 voice_frame(u32 base, u32 c) { return REG32(base + c * 4u) >> VOICE_FRACTION_SHIFT; }
+static inline s32 saturate(s64 x) { return x > Q31_MAX ? Q31_MAX : x < Q31_MIN ? Q31_MIN : (s32)x; }
+
+/* The output after the splice offset, which a jump last frame sets from the
+ * step it made against the line of the two outputs before. */
+static s32 spliced(struct voice *v, u32 side, s32 sample)
+{
+    if (v->splice) v->offset[side] = saturate((s64)v->offset[side] + 2 * (s64)v->last[side][0] - v->last[side][1] - sample);
+    s32 out = saturate((s64)sample + v->offset[side]);
+    v->offset[side] -= v->offset[side] >> SPLICE_DECAY_SHIFT;
+    v->last[side][1] = v->last[side][0];
+    v->last[side][0] = out;
+    return out;
+}
+
+static void start(struct voice *v, const struct direction_table *t, u32 c)
+{
+    u32 input = t->input[c];
+    memset(v, 0, sizeof(*v));
+    v->state = VOICE_PLAYING;
+    v->reversed = input != INPUT_NONE && high[input];
+    v->down = v->reversed;
+}
+
+/* One channel's frame; returns whether its loop is taken from the stage. */
+static u32 channel_frame(u32 c, s32 *mix, const s32 *steps, const struct direction_table *t, u32 triggers, u32 looping)
+{
+    struct voice *v = &voices[c];
+    u32 pair = t->pair[c], grains = grain_playing_channel() == c;
+    if (!(triggers >> c & 1u)) start(v, t, c);
+    if (v->state == VOICE_IDLE) return 0;
+    if (!v->reversed && t->loop[c] == LOOP_DIRECTION_FORWARD) { v->state = VOICE_IDLE; return 0; }
+    if (v->state == VOICE_PARKED) {
+        mix[c] = 0;
+        if (pair) mix[c + 1] = 0;
+        return 1;
+    }
+    if (BYTE(VOICE_ENDED + c) == VOICE_ENDED_YES && (triggers >> c & 1u)) { v->state = VOICE_IDLE; return 0; }
+
+    u32 first = voice_frame(VOICE_START, c), end = voice_frame(VOICE_END, c);
+    u32 loop = voice_frame(VOICE_LOOP_START, c), turn = loop + voice_frame(VOICE_LOOP_LENGTH, c);
+    if (end <= first + 2 * EDGE_FRAMES) { v->state = VOICE_IDLE; return 0; }
+    if (turn > end) turn = end;
+    s64 step = (s64)steps[c] << (32u - AUDIO_STEP_SHIFT), p = playhead_get(c);
+
+    /* This frame's output: the splice, and the run-out fade. */
+    if (!grains) {
+        mix[c] = spliced(v, 0, mix[c]);
+        if (pair) mix[c + 1] = spliced(v, 1, mix[c + 1]);
+    }
+    v->splice = 0;
+    if (v->fade) {
+        s64 g = ((s64)--v->fade << 31) / v->fade_frames;
+        mix[c] = (s32)(((s64)mix[c] * g) >> 31);
+        if (pair) mix[c + 1] = (s32)(((s64)mix[c + 1] * g) >> 31);
+    }
+
+    /* A reversed note starts at Sample End: stock read Sample Start this
+     * frame, at the envelope's start. */
+    s64 next;
+    if (!(triggers >> c & 1u) && v->reversed) next = frames_q32(end - EDGE_FRAMES);
+    else {
+        s64 velocity = v->down ? -step : step;
+        next = p + velocity;
+        u32 loops = looping >> c & 1u && turn > loop + EDGE_FRAMES;
+        if (!loops) v->inside = 0;
+        else if (p >= frames_q32(loop) && p < frames_q32(turn)) v->inside = 1;
+        /* Which way the loop goes round: with the note, against it, or both. */
+        s32 round = t->loop[c] == LOOP_DIRECTION_PING_PONG ? 0 : (t->loop[c] == LOOP_DIRECTION_FORWARD) == !v->reversed ? 1 : -1;
+        s64 low = frames_q32(loop), high_ = frames_q32(turn), length = high_ - low;
+        if (v->inside && velocity > 0 && next >= high_) {
+            if (round > 0) { next -= length; v->splice = 1; }
+            else { next = 2 * high_ - next; v->down ^= 1; }
+        } else if (v->inside && velocity < 0 && next < low) {
+            if (round < 0) { next += length; v->splice = 1; }
+            else { next = 2 * low - next; v->down ^= 1; }
+        }
+        if (v->inside && next < low) next = low;     /* a step longer than the loop */
+        if (v->inside && next >= high_) next = high_ - 1;
+        /* Played out downward: fade, then end where stock ends a note. */
+        if (!v->inside && velocity < 0) {
+            s64 left = next - frames_q32(first + EDGE_FRAMES);
+            if (left <= 0 || (v->fade_frames && !v->fade)) {
+                playhead_set(c, frames_q32(end + 1u) - step);
+                if (pair) playhead_set(c + 1, frames_q32(end + 1u) - step);
+                v->state = VOICE_PARKED;
+                return 1;
+            }
+            if (!v->fade && left < -velocity * END_FADE_FRAMES) {
+                v->fade_frames = v->fade = (u32)(left / -velocity) + 1u;
+            }
+        }
+    }
+    if (next != p + step) {
+        playhead_set(c, next - step);
+        if (pair) playhead_set(c + 1, next - step);
+    }
+    return 1;
+}
+
+/* The audio interrupt's frame, from grain mode's hook, after Time Lock and grains. */
+void direction_frame(s32 *mix, const s32 *steps)
+{
+    const struct direction_table *t = &tables[live];
+    u32 triggers = patch_stage_bits[STAGE_TRIGGERS], looping = patch_stage_bits[STAGE_LOOPING], unloop = 0;
+    for (u32 n = 0; n < EQ_CV_INPUTS; ++n) {
+        s32 cv = ((volatile s16 *)EQ_CV_SAMPLES)[n];
+        if (cv > REVERSE_HIGH) high[n] = 1; else if (cv < REVERSE_LOW) high[n] = 0;
+    }
+    for (u32 c = 0; c < PRESET_CHANNELS; ++c) {
+        if (!t->on[c]) { voices[c].state = VOICE_IDLE; continue; }
+        if (channel_frame(c, mix, steps, t, triggers, looping)) unloop |= (1u << c) | ((u32)t->pair[c] << (c + 1));
+    }
+    patch_stage_unloop[STAGE_LOOPING] = (u8)unloop;
+}
+
+/* Whether channel's voice now plays toward Sample Start, for grain mode. */
+int direction_down(u32 channel)
+{
+    const struct direction_table *t = &tables[live];
+    return channel < PRESET_CHANNELS && t->on[channel] && voices[channel].state == VOICE_PLAYING && voices[channel].down;
+}
+
+int direction_active(void) { return active != 0; }
+
+void direction_foreground(void)
+{
+    u32 next = live ^ 1u, any = 0;
+    struct direction_table *t = &tables[next];
+    memset(t, 0, sizeof(*t));
+    for (u32 c = 0; c < PRESET_CHANNELS; ++c) {
+        if (channel_record(c)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT || timelock_wanted(c)) continue;
+        s32 input = eq_cv_input(direction_reverse_input[c] + EQ_CV_SOURCE_OFF, c);
+        t->input[c] = input < 0 ? INPUT_NONE : (u8)input;
+        t->loop[c] = direction_loop[c] < LOOP_DIRECTIONS ? direction_loop[c] : LOOP_DIRECTION_FORWARD;
+        if (input < 0 && t->loop[c] == LOOP_DIRECTION_FORWARD) continue;
+        t->on[c] = 1;
+        t->pair[c] = c + 1 < PRESET_CHANNELS && channel_record(c + 1)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT;
+        any = 1;
+    }
+    if (memcmp(t, &tables[live], sizeof(*t))) {
+        MEMORY_BARRIER();
+        live = next;
+    }
+    if (any != active) {
+        active = any;
+        audio_hook_update();
+        /* With the hook gone nothing clears the stage's loops: give them back. */
+        if (!any) { MEMORY_BARRIER(); patch_stage_unloop[STAGE_LOOPING] = 0; }
+    }
+}
+
+void direction_init(void)
+{
+    memset(tables, 0, sizeof(tables));
+    memset(voices, 0, sizeof(voices));
+    live = 0; active = 0;
+}

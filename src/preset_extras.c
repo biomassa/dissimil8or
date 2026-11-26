@@ -37,6 +37,9 @@
  *     (-4 none); the clock's pulses a beat (0: 4).
  *   TimeLock<c>Z<z> : beats. The zone's loop length in beats, written when
  *     set (0: guessed).
+ *   Direction<c> : reverse loop. The Reverse CV input selector (-4 none)
+ *     and the loop's direction: 0 forward, 1 backward, 2 ping-pong.
+ *     Written when either is set.
  *   MixFX<n> : sixteen bytes (0-255) of the extension's settings, n from 1:
  *     bytes 16(n-1) on. Written when any is not 0. ext/mix_fx.h defines them.
  * Format 1 grain lines, read into all eight channels:
@@ -68,11 +71,12 @@
 #define NO_DECIMALS               0u
 #define CENTS_PER_UNIT            100       /* hundredths: a frequency's decimals */
 #define CENTS_PER_STEP            10        /* a cutoff step, 1/120 octave */
-#define EXTRAS_FORMAT             3         /* per-channel grain, frequencies as steps, FILTR, TimeLock */
+#define EXTRAS_FORMAT             4         /* per-channel grain, frequencies as steps, FILTR, TimeLock, Direction */
 #define LINE_BYTES                112u
 #define KEY_BYTES                 12u
 #define TIME_LOCK_NUMBERS         5u        /* on tempo speed input ppqn */
 #define TIME_LOCK_ZONE_NUMBERS    1u        /* beats */
+#define DIRECTION_NUMBERS         2u        /* reverse loop */
 
 u32 extras_parse_file_stock(u32 model, void *file);
 u32 extras_parse_field_stock(u32 *state, const char *line);
@@ -281,6 +285,19 @@ static void line(u32 model, const char *s)
         } else e->beats[channel][zone] = (u8)clamp(n[0], 0, TIME_LOCK_BEATS_MAX);
         return;
     }
+    if (!strncasecmp(s, "Direction", 9)) {
+        s += 9;
+        u32 channel = (u32)(*s++ - '1');
+        s32 n[DIRECTION_NUMBERS], more;
+        u32 count = 0;
+        if (channel >= CHANNELS) return;
+        for (const char *next; count < DIRECTION_NUMBERS && (next = number(s, &n[count])); s = next) ++count;
+        struct extras *e = destination(model);
+        if (count != DIRECTION_NUMBERS || number(s, &more) || !e) return;
+        e->reverse_input[channel] = (u8)(clamp(n[0], EQ_CV_SOURCE_OFF, EQ_CV_SOURCE_MAX) - EQ_CV_SOURCE_OFF);
+        e->loop_direction[channel] = (u8)clamp(n[1], LOOP_DIRECTION_FORWARD, LOOP_DIRECTIONS - 1);
+        return;
+    }
     u32 grain = !strncasecmp(s, "Grain", 5), filter = !strncasecmp(s, "FILT", 4);
     if (!grain && !filter && strncasecmp(s, "EQ", 2)) return;
     s += grain ? 5 : filter ? 4 : 2;
@@ -446,6 +463,13 @@ static void append(const char *path, const struct extras *e)
                 sprintf(key, "TimeLock%dZ%d", ch + 1, z + 1);
                 write_line(&file, key, n, TIME_LOCK_ZONE_NUMBERS, NO_DECIMALS);
             }
+        }
+        for (u32 ch = 0; ch < CHANNELS; ++ch) {
+            char key[KEY_BYTES];
+            if (!e->reverse_input[ch] && !e->loop_direction[ch]) continue;
+            n[0] = e->reverse_input[ch] + EQ_CV_SOURCE_OFF; n[1] = e->loop_direction[ch];
+            sprintf(key, "Direction%d", ch + 1);
+            write_line(&file, key, n, DIRECTION_NUMBERS, NO_DECIMALS);
         }
         for (u32 chunk = 0; chunk < EXTRAS_EXTENSION_BYTES / EXTRAS_EXTENSION_LINE; ++chunk) {
             char key[KEY_BYTES];

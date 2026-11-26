@@ -83,6 +83,16 @@ extern s32 patch_fader_out[AUDIO_CHANNELS];
  * (from 0), as they happen: the extension moves the extras with them. */
 extern void (*volatile patch_record_copied)(void *to, const void *from, u32 bytes);
 extern s32 patch_grain_steps[AUDIO_CHANNELS], patch_grain_mix[AUDIO_CHANNELS];
+/* The playhead stage's channel bits (grain.S), captured every frame as it
+ * starts: byte STAGE_TRIGGERS has a channel's bit clear on the frame a note
+ * starts it from Sample Start, byte STAGE_LOOPING its bit set while its loop
+ * is on. patch_stage_unloop[STAGE_LOOPING] is cleared from the stage's copy
+ * first: a channel set there never comes round its loop in the stage, and
+ * the extension moves its playhead itself (ext/direction.c). */
+#define STAGE_TRIGGERS            0u
+#define STAGE_LOOPING             1u
+#define STAGE_BYTES               8u
+extern u8 patch_stage_bits[STAGE_BYTES], patch_stage_unloop[STAGE_BYTES];
 /* Grain settings, one set per channel: the fields in wire order, and a CV
  * route for eight of them. They belong to the preset (preset_extras.c) and
  * live in the overlay, so presets keep them even when the extension is not

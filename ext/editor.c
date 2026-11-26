@@ -4,7 +4,7 @@
 /* The extension's entry points (struct extension_header) and the zone
  * helpers Resample uses. */
 
-static void init(void) { grains_init(); filter_page_init(); timelock_page_init(); mix_fx_init(); mix_page_init(); resample_init(); timelock_init(); records_init(); }
+static void init(void) { grains_init(); filter_page_init(); timelock_page_init(); mix_fx_init(); mix_page_init(); resample_init(); timelock_init(); direction_init(); direction_page_init(); records_init(); }
 /* The header keeps its layout; the overlay no longer sends commands, and
  * no request is ever pending. */
 static void command(u32 command, u32 sequence, const u8 *p, u32 bytes) { (void)command; (void)sequence; (void)p; (void)bytes; }
@@ -71,6 +71,7 @@ static void foreground(void)
     filter_page_foreground();
     slice_maps_foreground();
     timelock_foreground();
+    direction_foreground();
     mix_fx_foreground();
 }
 

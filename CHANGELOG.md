@@ -6,6 +6,17 @@ Patch: fixes. The version is shown in the patcher and under
 
 ## Unreleased
 
+### Added
+
+- Direction, a page after EQ CV on `Mutate`: Reverse CV reverses a note
+  that starts while the chosen input is above 1.5 V, and Loop Direction
+  plays the loop Forward, Backward or Ping-Pong. Reversed notes mirror
+  everything, loops included; a released gated loop plays out the way it
+  was going. Grain mode follows the note's direction. It does nothing on a
+  channel with Time Lock on.
+- Presets: `ExtrasFormat 4` adds `Direction<c>` lines. Earlier releases
+  load these presets without the Direction settings and drop them on save.
+
 ### Changed
 
 - Renamed to dissimil8or, a fork of the Tallent Edition 1.2.2 by Brandon

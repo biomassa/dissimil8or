@@ -323,7 +323,7 @@ static void pan_gains(s32 gain[2][2], s32 d)
 }
 
 /* `due` is how long ago the grain should have started, Q8 frames. */
-static void spawn(struct grain *g, u32 channel, s32 step, u32 sounding, u32 due)
+static void spawn(struct grain *g, u32 channel, s32 step, u32 sounding, u32 due, u32 down)
 {
     const struct range *r = &tables[live].zone[REG32(ZONE_SELECTOR_BASE + channel * ZONE_SELECTOR_STRIDE) & ZONE_SELECTOR_MASK];
     u32 at = playhead(channel) - r->first;
@@ -344,13 +344,15 @@ static void spawn(struct grain *g, u32 channel, s32 step, u32 sounding, u32 due)
         moved = (s32)(drift >> 32);
     }
     s32 start = placed((s32)at + moved, r);
+    /* A voice playing toward Sample Start: grains take the span below it. */
+    if (down) start -= (s32)(span - SPAN_MARGIN);
     if (tuning.spray) start += (s32)(((u64)random() * tuning.spray) >> 32) - (s32)(tuning.spray >> 1);
     s32 last = length - (s32)span;
     if (start < 1) start = 1;
     if (start > last) start = last;
 
     g->pcm = r->pcm; g->right = r->right; g->first = r->first;
-    if (((chance >> 16) & 0xffu) < tuning.reverse) {
+    if ((((chance >> 16) & 0xffu) < tuning.reverse) != down) {
         g->position = (s64)(start + (s32)(span - SPAN_MARGIN)) << 32;
         g->step = -rate;
     } else {
@@ -416,17 +418,23 @@ static void render(s32 *mix, const s32 *steps)
      * does. A note starts it again from the playhead. */
     const struct range *r = &tables[live].zone[REG32(ZONE_SELECTOR_BASE + channel * ZONE_SELECTOR_STRIDE) & ZONE_SELECTOR_MASK];
     u32 at = playhead(channel) - r->first;
-    s32 step = steps[channel];
+    /* A voice Direction plays toward Sample Start moves as a negative step:
+     * its loop comes round upward, and a jump downward is a new note. */
+    u32 down = (u32)direction_down(channel);
+    s32 step = down ? -steps[channel] : steps[channel];
     if (at < r->frames) {
         s64 round = (s64)(r->turn - r->loop) << 32;
         u32 reach = (u32)((step < 0 ? -step : step) >> AUDIO_STEP_SHIFT) + TURN_MARGIN;
-        if (heard >= r->frames || (at < heard && heard + reach < r->turn)) drift = 0;
+        u32 back = down ? at > heard : at < heard; /* against the voice's way */
+        u32 near_turn = down ? (r->loop || r->turn < r->frames) && heard >= r->loop && heard < r->loop + reach
+                             : heard + reach >= r->turn;
+        if (heard >= r->frames || (back && !near_turn)) drift = 0;
         else {
-            if (at < heard) drift += round;
+            if (back) drift += down ? -round : round;
             drift += ((s64)step * tuning.scan) >> (SCAN_STEP_SHIFT + AUDIO_STEP_SHIFT - 32u);
             s32 place = (s32)at + (s32)(drift >> 32);
             if (place >= (s32)r->turn) drift -= round;
-            else if (tuning.backwards && place < (s32)r->loop) drift += round;
+            else if (((u32)tuning.backwards != down) && place < (s32)r->loop) drift += round;
         }
     }
     heard = at;
@@ -445,7 +453,7 @@ static void render(s32 *mix, const s32 *steps)
         if (!taken) { taken = oldest; --sounding; }
         u32 due = (u32)-countdown;
         countdown += (s32)tuning.interval;
-        spawn(taken, channel, steps[channel], sounding, due);
+        spawn(taken, channel, steps[channel], sounding, due, down);
         if (taken->phase_step && sounding + 1u >= GRAINS) {
             struct grain *next_out = 0;
             for (u32 n = 0; n < GRAINS; ++n) {
@@ -519,19 +527,20 @@ static void ranges_build(struct ranges *out, u32 channel)
 }
 
 /* The audio interrupt's frame: Time Lock's channels, then grain mode's
- * channel. */
+ * channel, then Direction, which moves the playheads for the next frame. */
 static void frame(s32 *mix, const s32 *steps)
 {
     if (timelock_active()) timelock_frame(mix, steps);
     if (grain_channel != GRAIN_OFF) render(mix, steps);
+    if (direction_active()) direction_frame(mix, steps);
 }
 
-/* The hook runs only while Time Lock or grain mode needs it;
+/* The hook runs only while Time Lock, grain mode or Direction needs it;
  * the IRQ reads the pointer once per frame. */
 void audio_hook_update(void)
 {
     MEMORY_BARRIER();
-    patch_grain_hook = grain_channel != GRAIN_OFF || timelock_active() ? frame : 0;
+    patch_grain_hook = grain_channel != GRAIN_OFF || timelock_active() || direction_active() ? frame : 0;
 }
 
 u32 grain_playing_channel(void) { return grain_channel; }

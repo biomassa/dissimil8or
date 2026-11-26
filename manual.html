@@ -157,6 +157,7 @@ footer p { margin-bottom:.6rem; }
 <li><a href="#eq-page">EQ Page</a></li>
 <li><a href="#zone-eq">Zone EQ</a></li>
 <li><a href="#eq-cv-page">EQ CV Page</a></li>
+<li><a href="#direction-page">Direction Page</a></li>
 </ol></li>
 <li><a href="#pitch-button">Pitch Button</a>
 <ol>
@@ -226,6 +227,7 @@ footer p { margin-bottom:.6rem; }
 <div><dt>CV Control of Grains</dt><dd>Eight of the grain parameters can be controlled via a CV input.</dd></div>
 <div><dt>Filter</dt><dd>A multimode filter for each channel, or for any zone on its own: low-pass, band-pass, high-pass and notch at 12 or 24&nbsp;dB per octave, Band Stop and Dual L/BP, with resonance and CV control of cutoff, resonance, Extra and type.</dd></div>
 <div><dt>Time Lock</dt><dd>Change the pitch of a drum loop without changing its timing: every hit stays where it was in time. The timing can follow the loop’s own tempo, a percentage of it or a CV clock. Works on every channel, with nothing to prepare.</dd></div>
+<div><dt>Direction</dt><dd>Reverse a note from a CV input as it starts, and play a loop backward or ping-pong. Reversed notes mirror everything, loops included.</dd></div>
 <div><dt>Compressors</dt><dd>A compressor on every channel and on the mix outputs, with drive, makeup gain, parallel mix and a sidechain from another channel or the Sample input.</dd></div>
 <div><dt>Reverb and Delay</dt><dd>Two effect sends on the mix outputs: reverb, gated reverb and chorus algorithms modeled on the Roland DEP-5, and a tempo-synced ping-pong delay with low and high cut on every repeat. Sends and effect settings take CV.</dd></div>
 <div><dt>Resample</dt><dd>Record a channel’s own output (envelope, Bit Depth, EQ, grains and all) straight into one of its zones.</dd></div>
@@ -234,15 +236,15 @@ footer p { margin-bottom:.6rem; }
 
 <h3 id="changes">Changes to Existing Features</h3>
 <dl class="wide">
-<div><dt>Mutate button</dt><dd>On the Mutate page, pressing <kbd>Mutate</kbd> again now steps to the EQ pages.</dd></div>
+<div><dt>Mutate button</dt><dd>On the Mutate page, pressing <kbd>Mutate</kbd> again now steps to the EQ pages and the Direction page.</dd></div>
 <div><dt>Phase Mod button</dt><dd>On the Phase Modulation page, pressing <kbd>Phase Mod</kbd> again now steps to the Grain pages.</dd></div>
 <div><dt>Pitch button</dt><dd>On the Pitch page, pressing <kbd>Pitch</kbd> again now steps to the Time Lock page.</dd></div>
 <div><dt>Envelope button</dt><dd>On the Envelope page, pressing <kbd>Envelope</kbd> again now steps to the Filter page.</dd></div>
 <div><dt>Pan/Mix button</dt><dd>On the Pan/Mix page, pressing <kbd>Pan/Mix</kbd> again now steps to the Comp, Sends, Reverb, Delay and Mix Comp pages.</dd></div>
 <div><dt>Sample button</dt><dd>On the Grain pages, <kbd>Sample</kbd> starts a resample.</dd></div>
-<div><dt>Presets</dt><dd>EQ, filter, grain, Time Lock, compressor and effects settings are saved with each preset and return when you load it.</dd></div>
+<div><dt>Presets</dt><dd>EQ, filter, grain, Time Lock, Direction, compressor and effects settings are saved with each preset and return when you load it.</dd></div>
 <div><dt>Unsaved Changes Indicator</dt><dd>The yellow Unsaved Changes indicator now also flashes for unsaved edits on the new pages.</dd></div>
-<div><dt>Data Compatibility</dt><dd>dissimil8or presets are fully forward and backward compatible with Assimil8or 3.04. (With the exception that Rossum’s software doesn’t support EQ, filters, grains, Time Lock, compressors or effects. It ignores those settings when it loads a preset, and a preset saved from it won’t have them.)</dd></div>
+<div><dt>Data Compatibility</dt><dd>dissimil8or presets are fully forward and backward compatible with Assimil8or 3.04. (With the exception that Rossum’s software doesn’t support EQ, filters, grains, Time Lock, Direction, compressors or effects. It ignores those settings when it loads a preset, and a preset saved from it won’t have them.)</dd></div>
 </dl>
 
 <h2 id="detail">New Features in Detail</h2>
@@ -251,7 +253,7 @@ footer p { margin-bottom:.6rem; }
 <h3 id="general-changes">General Changes</h3>
 <h4>Finding the New Pages</h4>
 <p>The new pages live behind five buttons you already know.</p>
-<p>Press <kbd>Mutate</kbd> to bring up the Mutate page as usual. Press it again for the EQ page, again for the EQ CV page, and once more to come back around to Mutate.</p>
+<p>Press <kbd>Mutate</kbd> to bring up the Mutate page as usual. Press it again for the EQ page, again for the EQ CV page, again for the Direction page, and once more to come back around to Mutate.</p>
 <p>The <kbd>Phase Mod</kbd> button works the same way: Phase Modulation, then Grain, then Grain CV, then Phase Modulation again.</p>
 <p>And so does <kbd>Envelope</kbd>: Envelope, then Filter, then Envelope again.</p>
 <p>And <kbd>Pitch</kbd>: Pitch, then Time Lock, then Pitch again.</p>
@@ -279,7 +281,7 @@ footer p { margin-bottom:.6rem; }
 <p>The <kbd>Channel</kbd> buttons select the channel you’re editing, and the channel map down the left side of the display shows which one that is.</p>
 
 <h4>Presets</h4>
-<p>EQ, filter, grain, Time Lock, compressor and effects settings belong to the preset. Save the preset and they’re saved with it. Load the preset and they’re back.</p>
+<p>EQ, filter, grain, Time Lock, Direction, compressor and effects settings belong to the preset. Save the preset and they’re saved with it. Load the preset and they’re back.</p>
 <p>The yellow Unsaved Changes indicator on the Home page flashes for these edits just as it does for any others, and the Load Folder Warning will catch them too.</p>
 <p class="note"><b>Note</b> A preset with none of these settings is saved exactly as Rossum’s software would save it. The new settings are added to the end of the preset file only when there’s something to add.</p>
 
@@ -339,6 +341,23 @@ footer p { margin-bottom:.6rem; }
 </div>
 <p class="note"><b>Note</b> A modulated value stops at the end of its range. And if the high-pass filter is set to Off, it stays off no matter what its CV is doing.</p>
 <p class="note tip"><b>A tip</b> Set the Mid band to a narrow bell with a healthy boost, select a CV for MID FREQ, and send it an envelope or an LFO. This gives a resonant sweep.</p>
+
+<h4 id="direction-page">Direction Page</h4>
+<p>Press <kbd>Mutate</kbd> again on the EQ CV page for the Direction page. Its settings belong to the channel.</p>
+<dl>
+<div><dt>Reverse CV</dt><dd>A CV input that reverses a note. A note that starts while the input is above 1.5&nbsp;V plays from Sample End down to Sample Start; the input counts as high until it falls below 0.75&nbsp;V. Changing the CV during a note does nothing until the next note. As elsewhere, CV A, B and C are the inputs of the channel you’re editing. Hold the encoder down and let it go for Off.</dd></div>
+<div><dt>Loop Direction</dt><dd>How the loop plays once the note reaches it.
+<ul>
+<li><b>Forward</b> goes round the loop as usual.</li>
+<li><b>Backward</b> plays in to the loop’s end, then goes round the loop backward.</li>
+<li><b>Ping-Pong</b> plays in to the loop’s end, then turns at each end of the loop.</li>
+</ul>
+Hold the encoder down and let it go for Forward.</dd></div>
+</dl>
+<p>A reversed note mirrors everything: it plays in from Sample End to the loop’s start, and the loop runs the other way to the setting (Forward goes round downward, Backward upward). When a gated loop is let go, the note carries on the way it was going: upward it plays out to Sample End, downward to Sample Start, where it fades out over 2&nbsp;ms.</p>
+<p>With the channel’s <b>Reverse</b> on, Reverse CV plays Rossum’s reversed note the other way round, so the same part of the sample plays forward again.</p>
+<p>Grain mode follows: its grains play the way the note plays.</p>
+<p class="note"><b>Note</b> Direction does nothing on a channel with Time Lock on, and the page is gray there.</p>
 
 <h3 id="pitch-button">Pitch Button</h3>
 <h4 id="time-lock">Time Lock</h4>

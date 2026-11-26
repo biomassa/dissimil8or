@@ -1,10 +1,10 @@
 # Preset files
 
 Presets are Rossum's `prstNNN.yml` files with extra lines appended for the
-EQ, filter, grain, Time Lock and mix effect settings. Rossum's software ignores these lines and
+EQ, filter, grain, Time Lock, Direction and mix effect settings. Rossum's software ignores these lines and
 drops them on save. Lines at their defaults are not written.
 
-The first extra line is `ExtrasFormat : 3`. Files without it are format 1
+The first extra line is `ExtrasFormat : 4`. Files without it are format 1
 (before 1.0.0). See [CHANGELOG.md](CHANGELOG.md) for format changes.
 
 ## Lines
@@ -23,6 +23,7 @@ integers, except frequencies, which may have two decimals.
 | `GrainCV<c>` | source amount ×8: size, overlap, spray, detune, slide, scan, shape, pan |
 | `TimeLock<c>` | on [tempo speed input pulses]: on is 1 for Time Lock on; the rest, written when any is set, as below |
 | `TimeLock<c>Z<z>` | beats: the zone's loop length in beats, 1–128 (written only when set; without the line, Auto) |
+| `Direction<c>` | reverse loop: the Reverse CV source and the loop's direction; written when either is set |
 | `MixFX<n>` | 16 bytes, 0–255, of the mix effect settings from byte 16(n−1), as below; written when any is not 0 |
 
 Add `Z<z>` (for example `EQ1Z2`, `FILTR1Z2`) for a zone with its own EQ or
@@ -44,6 +45,8 @@ Units:
   from 100%, −750 to 3000. Input: the CV clock's source, as CV source.
   Pulses: the CV clock's pulses a beat, 0 for 4. Absent numbers are 0, and
   input −4.
+- Direction reverse: the Reverse CV source, as CV source (−4 Off). Loop:
+  0 Forward, 1 Backward, 2 Ping-pong.
 
 Mix effect bytes (signed values as 0–255, two's complement). All zero, or
 no `MixFX` lines, means the defaults.
@@ -77,10 +80,11 @@ Format 1 used `Grain` and `GrainCV` with no channel number: the playing
 channel (0 for none) followed by the `Grain<c>` values. They load into all
 eight channels.
 
-Format 2 is format 3 without the `TimeLock` lines.
+Format 3 is format 4 without the `Direction` lines. Format 2 is format 3
+without the `TimeLock` lines.
 
 ```yaml
-  ExtrasFormat : 3
+  ExtrasFormat : 4
   EQ1 : 1 80 150 30 0 1000 -45 12 10000 0 0
   EQCV1 : -4 100 -4 100 0 50 -4 100 -4 100 -4 100 -4 100
   FILT1 : 1 800 55 50
@@ -88,4 +92,5 @@ Format 2 is format 3 without the `TimeLock` lines.
   Grain1 : 1 800 400 20 0 0 25 50 100 0 0 -60
   TimeLock1 : 1 3 0 -4 0
   TimeLock2Z1 : 8
+  Direction3 : -3 2
 ```
