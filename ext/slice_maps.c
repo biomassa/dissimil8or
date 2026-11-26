@@ -18,15 +18,9 @@ struct slice_map {
     u8 state, used;
 };
 
-struct slice_map_stats {
-    u32 analyses, frames, rate, count, hits, cycles, busy_cycles, passes, pass_cycles_max;
-};
-
 struct slice_map slice_maps[SLICE_MAPS];
 u32 slice_map_positions[SLICE_MAPS][SLICE_MAP_POSITIONS];
-struct slice_map_stats slice_map_stats;
 static s32 analysing = -1;
-static u32 started, busy, passes, pass_max;
 
 
 static const s32 *first_frame(const u8 *sample, u32 buffer)
@@ -60,8 +54,6 @@ static void start(u32 m)
     const s32 *right = REG32((u32)map->sample + SAMPLE_CHANNELS) == SAMPLE_STEREO ? first_frame(map->sample, 1) : 0;
     hits_begin(map->frame0, right, map->frames, REG32((u32)map->sample + SAMPLE_RATE));
     analysing = (s32)m;
-    started = cpu_cycles();
-    busy = passes = pass_max = 0;
 }
 
 static void finish(u32 m)
@@ -80,17 +72,6 @@ static void finish(u32 m)
     MEMORY_BARRIER();
     map->state = MAP_READY;
     analysing = -1;
-    struct slice_map_stats *st = &slice_map_stats;
-    st->analyses++;
-    st->frames = map->frames;
-    st->rate = REG32((u32)map->sample + SAMPLE_RATE);
-    st->count = map->count;
-    st->hits = 0;
-    for (u32 i = 0; i < map->count; ++i) st->hits += slice_map_positions[m][i] >> 31;
-    st->cycles = cpu_cycles() - started;
-    st->busy_cycles = busy;
-    st->passes = passes;
-    st->pass_cycles_max = pass_max;
 }
 
 void slice_maps_foreground(void)
@@ -118,8 +99,6 @@ void slice_maps_foreground(void)
         done = hits_step();
         spent = cpu_cycles() - begin;
     } while (!done && spent < ANALYSIS_PASS_CYCLES);
-    busy += spent; ++passes;
-    if (spent > pass_max) pass_max = spent;
     if (done) finish((u32)analysing);
 }
 

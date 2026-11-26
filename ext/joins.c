@@ -23,7 +23,6 @@
 static float template_points[TEMPLATE_MAX] __attribute__((aligned(16)));
 static float region[REGION_MAX] __attribute__((aligned(16)));
 static float near[TEMPLATE_MAX] __attribute__((aligned(16)));
-u32 joins_planned, joins_late; /* plans made; events already too close to plan */
 
 /* ---- correlation ---- */
 
@@ -109,7 +108,6 @@ static void publish(struct lock *l, u32 serial, u32 kind, s64 offset, u8 law)
     l->plan.kind = (u8)kind; l->plan.law = law; l->plan.offset = offset;
     MEMORY_BARRIER();
     l->plan.key = serial;
-    ++joins_planned;
 }
 
 static void plan_onset(struct lock *l, const struct lock *s, const struct lock_zone *z, u32 pair, s64 now, s64 per)
@@ -199,7 +197,7 @@ void joins_plan(u32 channel, const struct lock_table *t)
     int onset = to_onset <= to_fill;
     s64 ahead = onset ? to_onset : to_fill;
     if (ahead > (s64)HORIZON_FRAMES) return;
-    if (ahead < (s64)LEAD_FRAMES) { ++joins_late; return; }
+    if (ahead < (s64)LEAD_FRAMES) return;
     s64 now = s.expect + s.lap + ahead * per; /* where the voice will be */
     u32 pair = t->pair[channel];
     if (onset) plan_onset(l, &s, z, pair, now, per);
