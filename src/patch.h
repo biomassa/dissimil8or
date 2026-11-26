@@ -279,6 +279,7 @@ void record_foreground_poll(void);
 /* extension.c */
 void extension_foreground_poll(void);
 int extension_failed(void);
+int extension_ready(void);
 
 /* boot.c */
 void patch_reset_entry(void);

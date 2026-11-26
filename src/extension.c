@@ -61,7 +61,6 @@ static u32 load(void)
     h->init();
     MEMORY_BARRIER();
     loaded = h;
-    status_show("dissimil8or ready");
     return EXTENSION_LOADED;
 }
 
@@ -78,3 +77,4 @@ void extension_foreground_poll(void)
 }
 
 int extension_failed(void) { return state == EXTENSION_INVALID; }
+int extension_ready(void) { return state == EXTENSION_LOADED; }
