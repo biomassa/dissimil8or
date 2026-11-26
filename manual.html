@@ -204,12 +204,12 @@ footer p { margin-bottom:.6rem; }
 <ol>
 <li>Download Assimil8or software v3.04 (“app-v304-260610.zip”) from the Downloads section of <a href="https://www.rossum-electro.com/products/assimil8or/">www.rossum-electro.com/products/assimil8or/</a>. There’s no need to unzip it.</li>
 <li>Open <a class="address" href="https://brandon-tallent.github.io/assimil8or-extended-firmware/">brandon-tallent.github.io/assimil8or-extended-firmware</a> and select the zip file you just downloaded. A new zip file, “dissimil8or”, will download automatically.</li>
-<li>Unzip that archive, copy both of its files (“app” and the one whose name starts with “ext-”) to the root level of your micro SD card, and insert the card into the front panel slot on your Assimil8or.</li>
+<li>Unzip that archive, copy its file, “app”, to the root level of your micro SD card, and insert the card into the front panel slot on your Assimil8or.</li>
 <li>Select <b>Utilities &gt; Load Software</b> and click the encoder. Click the encoder again as instructed.</li>
 <li>When you see the success message, turn the encoder and then click it to reboot your Assimil8or with the new software.</li>
-<li>Leave the card where it is. Shortly after the restart, the top line of the display will read <samp>Extension installed</samp>. You’re done.</li>
+<li>Shortly after the restart, the top line of the display will read <samp>dissimil8or ready</samp>. You’re done.</li>
 </ol>
-<p class="note"><b>Note</b> If the top line reads <samp>Extension not found</samp> instead, the “ext-” file wasn’t on the card. Copy it to the root level of the card and restart. (The EQ works without it. The Grain pages don’t.)</p>
+<p class="note"><b>Note</b> If the top line reads <samp>Extension damaged</samp> instead, the “app” file was damaged on its way to the module. Patch Rossum’s download again and load the new “app”. (The EQ works without the extension. The Grain pages don’t.)</p>
 
 <h3 id="going-back">Going Back</h3>
 <p>To return to Rossum’s software at any time, load their original “app” file with <b>Utilities &gt; Load Software</b>. Your presets will still be there, and will still load.</p>
@@ -286,8 +286,8 @@ footer p { margin-bottom:.6rem; }
 <h4>Status Messages</h4>
 <p>Messages in the top line of the display:</p>
 <dl class="wide">
-<div><dt><samp>Extension installed</samp></dt><dd>The second software file was found on the card and installed. You’ll see this once after an installation.</dd></div>
-<div><dt><samp>Extension not found</samp></dt><dd>The second software file is missing. See <a href="#installation">Installation</a>.</dd></div>
+<div><dt><samp>dissimil8or ready</samp></dt><dd>The extension started. You’ll see this briefly after every start.</dd></div>
+<div><dt><samp>Extension damaged</samp></dt><dd>The extension inside “app” failed its check and didn’t start. See <a href="#installation">Installation</a>.</dd></div>
 </dl>
 <p><samp>Resampling</samp>, <samp>Take in zone N</samp>, <samp>Zones full: take on card</samp> and <samp>No take</samp> are described under <a href="#resample">Resample</a> below.</p>
 

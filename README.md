@@ -23,9 +23,9 @@ See the [New Features Guide](https://brandon-tallent.github.io/assimil8or-extend
 1. Download **Assimil8or software v3.04** (`app-v304-260610.zip`) from the Downloads section of
    [Rossum's Assimil8or page](https://www.rossum-electro.com/products/assimil8or/). There is no need to unzip it.
 2. Open the patcher above and select that zip. `dissimil8or-<version>.zip` downloads automatically.
-3. Unzip it and copy both files, `app` and `ext-….bin`, to the top level of your micro SD card.
+3. Unzip it and copy `app` to the top level of your micro SD card.
 4. With the card in the front panel slot, use **Utilities > Load Software** and reboot as for any software update.
-5. Leave the card in. Shortly after the restart the top line of the display reads `Extension installed`.
+5. Shortly after the restart the top line of the display reads `dissimil8or ready`.
 
 Your software file stays in your browser; nothing is uploaded. To use the patcher
 offline, click **Save this tool for offline use** on the page, then open the
@@ -81,7 +81,7 @@ inside it. Open it in a browser and use it as above.
 ## File layout
 
 - `src/` the overlay: C and assembly that replace a reclaimed region of the stock image
-- `ext/` the extension image the module loads from the card: grain mode, the Filter page, Time Lock, the mix effects and Resample
+- `ext/` the extension image, appended to `app`: grain mode, the Filter page, Time Lock, the mix effects and Resample
 - `src/stock_abi.ld` the stock addresses the code links against; `src/patch_layout.json` the instructions the patch replaces
 - `tools/make_patch.py` builds the patch; `patcher.py` and `web/` apply it
 

@@ -17,6 +17,13 @@ Patch: fixes. The version is shown in the patcher and under
 - Presets: a Time Lock Tempo of MIDI clock loads as Own, and a delay Tempo
   of MIDI clock plays at 120 BPM. Saving writes Own for Time Lock. The
   delay keeps its old setting until you change its Tempo.
+- The software is one file, `app`: the extension is inside it, and the
+  patcher's zip holds only `app`. Older `ext-….bin` files on the cards are
+  ignored and can be deleted.
+- The top line reads `dissimil8or ready` briefly after every start, and
+  `Extension damaged` if the extension inside `app` fails its check. These
+  replace `Extension installed` and `Extension not found`.
+- The patcher refuses patch files from earlier releases.
 - Earlier releases load presets saved by this one. Their delay follows MIDI
   clock when the preset's mix effects were never changed or its delay Tempo
   is still an old MIDI clock setting; with no MIDI clock coming in, they
