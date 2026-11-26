@@ -100,7 +100,14 @@ static u32 channel_frame(u32 c, s32 *mix, const s32 *steps, const struct directi
     struct voice *v = &voices[c];
     u32 pair = t->pair[c], grains = grain_playing_channel() == c;
     if (!(triggers >> c & 1u)) start(v, t, c);
-    if (v->state == VOICE_IDLE) return 0;
+    /* A note already playing when the loop's direction is set, or one left
+     * between frames (a load, a setting off and on, stock's own changes
+     * to the voice), is taken up where it is, playing forward. */
+    if (v->state == VOICE_IDLE) {
+        if (t->loop[c] == LOOP_DIRECTION_FORWARD || BYTE(VOICE_ENDED + c) == VOICE_ENDED_YES) return 0;
+        memset(v, 0, sizeof(*v));
+        v->state = VOICE_PLAYING;
+    }
     if (!v->reversed && t->loop[c] == LOOP_DIRECTION_FORWARD) { v->state = VOICE_IDLE; return 0; }
     if (v->state == VOICE_PARKED) {
         mix[c] = 0;
@@ -176,7 +183,10 @@ void direction_frame(s32 *mix, const s32 *steps)
 {
     const struct direction_table *t = &tables[live];
     u32 triggers = patch_stage_bits[STAGE_TRIGGERS], looping = patch_stage_bits[STAGE_LOOPING], unloop = 0;
-    for (u32 n = 0; n < EQ_CV_INPUTS; ++n) {
+    /* Only the inputs a channel reads for Reverse CV. */
+    for (u32 c = 0; c < PRESET_CHANNELS; ++c) {
+        u32 n = t->input[c];
+        if (!t->on[c] || n == INPUT_NONE) continue;
         s32 cv = ((volatile s16 *)EQ_CV_SAMPLES)[n];
         if (cv > REVERSE_HIGH) high[n] = 1; else if (cv < REVERSE_LOW) high[n] = 0;
     }
