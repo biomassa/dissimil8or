@@ -147,11 +147,10 @@ void eq_limit(struct eq_value *value);
 /* A bell step's Q in hundredths. */
 u32 eq_q_hundredths(u32 q);
 /* A step's frequency in hundredths of a hertz; the step nearest a frequency
- * in hundredths of a hertz, or a number of cents above EQ_FREQUENCY_MIN; and
- * a step's place, 0..1, across the graphs' 20 Hz..20 kHz log scale. */
+ * in hundredths of a hertz; and a step's place, 0..1, across the graphs'
+ * 20 Hz..20 kHz log scale. */
 u32 eq_step_centihertz(u32 step);
 u32 eq_step_nearest(u32 centihertz);
-u32 eq_step_above_min(u32 cents);
 float eq_frequency_position(float hz);
 float eq_step_position(u32 step);
 /* A step as the pages show it, without a unit: tenths of a hertz below
@@ -169,15 +168,6 @@ s32 eq_cv_counts(s32 source, u32 channel);
 s32 eq_cv_input(s32 source, u32 channel);
 u32 eq_modulated(const struct eq_value *value);
 void eq_foreground_poll(void);
-/* CMD_EQ_AUTOMATE: one channel EQ field from a sequencer, without a reply.
- * u8 channel, u8 field, then the value as four nibbles, low first. Values
- * count from zero: a frequency in cents above EQ_FREQUENCY_MIN, a gain in
- * dB above -EQ_GAIN_MAX, a band's q, the HPF in Hz (0 Off), EQ On. */
-enum { EQ_AUTOMATE_FREQUENCY, EQ_AUTOMATE_GAIN = EQ_AUTOMATE_FREQUENCY + 3, EQ_AUTOMATE_Q = EQ_AUTOMATE_GAIN + 3,
-       EQ_AUTOMATE_HPF = EQ_AUTOMATE_Q + 3, EQ_AUTOMATE_ON, EQ_AUTOMATE_FIELDS };
-#define EQ_AUTOMATE_BYTES 6u
-#define EQ_CENTS_PER_OCTAVE 1200
-#define EQ_TENTHS_PER_DB 10
 void eq_changed(void);
 void filter_changed(void);
 void filter_default(struct filter_value *value, u32 channel);

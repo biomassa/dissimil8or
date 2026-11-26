@@ -19,9 +19,8 @@ int sprintf(char *buffer, const char *format, ...);
 
 enum { TAKE_NONE, TAKE_RECORDING, TAKE_PLACED, TAKE_ON_CARD, TAKE_FAILED };
 #define ARM_FRAMES_MAX        (48000u / 10u * (6000u - 20u)) /* the recorder's longest take */
-#define RECORD_SIDE_STEREO    2u
-#define RECORD_SIDE_SHIFT     5u
-#define RECORD_LATENCY_SHIFT  2u
+#define RECORD_SIDE_STEREO    2u   /* Sampling Setup's Side: both */
+#define RECORD_LATENCY_MS     1u   /* the recorder's least pre-trigger */
 #define TAKE_NUMBERS          99u
 #define TAKE_SUFFIX_BYTES     9u   /* "-C-NN.wav" */
 #define MESSAGE_BYTES         20u
@@ -111,14 +110,12 @@ static u32 arm(u32 channel)
     storage_release();
     if (status != OK) return status;
     u32 pair = channel + 1 < PRESET_CHANNELS && channel_record(channel + 1)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT;
-    u8 request[6] = {(u8)((pair ? RECORD_SIDE_STEREO : 0) << RECORD_SIDE_SHIFT), (u8)(1u << RECORD_LATENCY_SHIFT)};
-    put_u32(request + 2, ARM_FRAMES_MAX);
     /* The recorder runs in the panel interrupt; arm it as one step there. */
     u32 irq = cpu_irq_save();
     memcpy(setup, (const void *)SETUP, SETUP_BYTES);
     memcpy(setup_saved, (const void *)SETUP_SAVED, SETUP_BYTES);
     patch_take_name = take.name; patch_take_source = channel + 1;
-    record_command(CMD_RECORD_ARM, 0, request, sizeof(request));
+    record_arm(0, 0, pair ? RECORD_SIDE_STEREO : 0, 0, RECORD_LATENCY_MS, ARM_FRAMES_MAX);
     int armed = record_busy();
     if (armed) {
         BYTE(SETUP + SETUP_MONITOR_L) = BYTE(SETUP + SETUP_MONITOR_R) = 0;
@@ -135,8 +132,8 @@ void resample_button(u32 channel)
 {
     if (!record_busy()) { button_channel = channel + 1; return; }
     start_armed = 0;
-    record_command(CMD_RECORD_STOP, 0, 0, 0);
-    record_command(CMD_RECORD_CANCEL, 0, 0, 0);
+    record_stop();
+    record_cancel();
 }
 
 static void button_foreground(void)
@@ -154,7 +151,7 @@ static void button_foreground(void)
     if (BYTE(INPUT_MODE) != INPUT_MODE_WINDOWS || !BYTE(SETUP + SETUP_ARM_GATE)) return;
     start_armed = 0;
     u32 irq = cpu_irq_save();
-    record_command(CMD_RECORD_START, 0, 0, 0);
+    record_start();
     cpu_irq_restore(irq);
 }
 

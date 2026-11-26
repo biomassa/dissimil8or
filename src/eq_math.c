@@ -91,7 +91,6 @@ double logarithm(double x)
 }
 #define LN2 0.6931471805599453
 #define CENTIHERTZ_PER_HZ 100
-#define EQ_CENTS_SPAN 12000u /* past 20 kHz from EQ_FREQUENCY_MIN */
 static double step_hz(u32 step)
 {
     if (step > EQ_STEP_MAX) step = EQ_STEP_MAX;
@@ -105,11 +104,6 @@ static u32 nearest(double hz)
 }
 u32 eq_step_centihertz(u32 step) { return (u32)(step_hz(step)*CENTIHERTZ_PER_HZ + 0.5); }
 u32 eq_step_nearest(u32 centihertz) { return centihertz ? nearest(centihertz*(1.0/CENTIHERTZ_PER_HZ)) : 0; }
-u32 eq_step_above_min(u32 cents)
-{
-    if (cents > EQ_CENTS_SPAN) cents = EQ_CENTS_SPAN; /* the series stays exact */
-    return nearest(EQ_FREQUENCY_MIN*exponential(cents*(LN2/EQ_CENTS_PER_OCTAVE)));
-}
 /* The graphs' logarithmic 20 Hz..20 kHz scale. */
 float eq_frequency_position(float hz)
 {

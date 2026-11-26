@@ -2,11 +2,9 @@
 #include "panel_page.h"
 
 /* Second code image: larger features live in 0:/ext-<build ID>.bin, loaded
- * at startup into reserved DDR beside the trial handoff. The image must name
+ * at startup into reserved DDR above the patch storage. The image must name
  * the running overlay's build ID (it calls overlay and stock code at fixed
- * addresses) and pass its CRC. Its commands arrive through commands_handle;
- * its foreground poll runs every pass. Installing an image for the running
- * build reloads it in place.
+ * addresses) and pass its CRC. Its foreground poll runs every pass.
  *
  * LOAD SOFTWARE copies only `app` from the front card. A build that finds no
  * image of its own on the boot volume takes the file of the same name from
@@ -27,7 +25,7 @@ s32 patch_fader_out[AUDIO_CHANNELS];
 void (*volatile patch_record_copied)(void *to, const void *from, u32 bytes);
 static struct extension_header *loaded;
 
-int extension_persist(u8 *image, u32 bytes, u32 crc);
+static int extension_persist(u8 *image, u32 bytes, u32 crc);
 static void path_for(char *path, const u8 *build_id, const char *suffix)
 {
     static const char hex[] = "0123456789abcdef";
@@ -39,7 +37,7 @@ static void path_for(char *path, const u8 *build_id, const char *suffix)
     while ((*at++ = *suffix++)) {}
 }
 
-int extension_image_valid(u8 *image, u32 bytes)
+static int extension_image_valid(u8 *image, u32 bytes)
 {
     struct extension_header *h = (struct extension_header *)image;
     if (bytes < sizeof(*h) || bytes > EXTENSION_MAX_BYTES || h->magic[0] != PATCH_MAGIC_0 ||
@@ -120,7 +118,7 @@ void extension_foreground_poll(void)
     if (loaded && loaded->busy()) { loaded->foreground(); return; }
     if (!storage_claim()) return;
     u32 irq = cpu_irq_save();
-    loaded = 0; /* panel commands see no extension while it is replaced */
+    loaded = 0; /* nothing calls into the image while it is replaced */
     patch_grain_hook = 0; /* no audio or panel IRQ is inside it while IRQs are masked */
     patch_panel_page = 0;
     patch_envelope_page = 0;
@@ -135,27 +133,12 @@ void extension_foreground_poll(void)
     storage_release();
 }
 
-void extension_reload(void) { reload = 1; }
+static void extension_reload(void) { reload = 1; }
 int extension_missing(void) { return state == EXTENSION_MISSING; }
 
-int extension_command(u32 command, u32 sequence, const u8 *payload, u32 bytes)
-{
-    if (command < CMD_EXTENSION_FIRST || command > CMD_EXTENSION_LAST) return 0;
-    if (loaded) loaded->command(command, sequence, payload, bytes);
-    else reply(command, sequence, reload ? BUSY : BAD_COMMAND, 0, 0);
-    return 1;
-}
-
-u32 extension_identity(u8 *out)
-{
-    put_u32(out, loaded ? loaded->crc : 0);
-    out[4] = (u8)state;
-    return 5;
-}
-
-/* Install target: write a checked image for any build, replacing that
- * build's file; reload when it belongs to the running build. */
-int extension_persist(u8 *image, u32 bytes, u32 crc)
+/* Write a checked image for any build, replacing that build's file; reload
+ * when it belongs to the running build. */
+static int extension_persist(u8 *image, u32 bytes, u32 crc)
 {
     if (~crc32_update(~0u, image, bytes) != crc) return BAD_CRC;
     if (!extension_image_valid(image, bytes)) return BAD_IMAGE;
@@ -184,12 +167,4 @@ int extension_persist(u8 *image, u32 bytes, u32 crc)
     if (failed) { fatfs_unlink(temporary); return IO_ERROR; }
     if (!memcmp(build_id, patch_identity.build_id, sizeof(patch_identity.build_id))) extension_reload();
     return OK;
-}
-
-/* A new stage starts from the running image, so an unchanged build
- * transfers only the blocks that differ. */
-void extension_stage_seed(u8 *stage, u32 bytes)
-{
-    memset(stage, 0, bytes);
-    if (loaded) memcpy(stage, loaded, loaded->file_bytes < bytes ? loaded->file_bytes : bytes);
 }

@@ -67,22 +67,6 @@ void eq_modulate(const struct eq_value *value, u32 channel, struct eq_value *out
         }
     }
 }
-void eq_automate(const u8 *p, u32 bytes)
-{
-    if (bytes != EQ_AUTOMATE_BYTES || p[0] >= 8 || p[1] >= EQ_AUTOMATE_FIELDS) return;
-    u32 field = p[1], value = (p[2] & 15u) | (p[3] & 15u) << 4 | (p[4] & 15u) << 8 | (p[5] & 15u) << 12;
-    struct eq_value next = eq_channels[p[0]];
-    if (field < EQ_AUTOMATE_GAIN)
-        next.frequency[field] = (u16)eq_step_above_min(value);
-    else if (field < EQ_AUTOMATE_Q) {
-        if (value > 2*EQ_GAIN_MAX/EQ_TENTHS_PER_DB) value = 2*EQ_GAIN_MAX/EQ_TENTHS_PER_DB;
-        next.gain[field - EQ_AUTOMATE_GAIN] = (signed short)((s32)value*EQ_TENTHS_PER_DB - EQ_GAIN_MAX);
-    } else if (field < EQ_AUTOMATE_HPF) next.q[field - EQ_AUTOMATE_Q] = (u8)(value > EQ_Q_STEPS ? EQ_Q_STEPS : value);
-    else if (field == EQ_AUTOMATE_HPF) next.hpf = (u16)(!value ? 0 : value < EQ_HPF_MIN ? EQ_HPF_MIN : value > EQ_HPF_MAX ? EQ_HPF_MAX : value);
-    else next.on = value != 0;
-    eq_limit(&next);
-    eq_channels[p[0]] = next;
-}
 static void sample_cv(void)
 {
     u32 now = REG32(TICKS);

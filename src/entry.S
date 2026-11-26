@@ -1,12 +1,9 @@
-#include "trace_stages.h"
 .syntax unified
 .cpu cortex-a8
 .arm
 .text
 .equ PMCR_ENABLE_AND_RESET_CYCLES, 0x5        @ PMCR.E | PMCR.C
 .equ PMCNTEN_CYCLE_COUNTER, 0x80000000        @ PMCNTENSET.C
-.equ SCTLR_MMU_ENABLE, 0x1                    @ SCTLR.M
-.equ IMAGE_LOAD_ADDRESS, 0x80000000           @ reset vector of the loaded image
 .global cpu_irq_save, cpu_irq_restore, cpu_cycles, cpu_cycles_enable
 cpu_irq_save:
     mrs r0, cpsr
@@ -27,24 +24,9 @@ cpu_cycles_enable:
     isb
     bx lr
 
-/* C hooks use integer registers only. Stock renderer also preserves r12 and
- * all NEON registers; retain that stronger contract at this IRQ call site. */
-.global patch_render
-patch_render:
-    push {r4, r5, r12, lr}
-    isb
-    mrc p15, 0, r4, c9, c13, 0
-    bl process_mcspi_ring_frame_simd
-    isb
-    mrc p15, 0, r5, c9, c13, 0
-    mov r0, r4
-    mov r1, r5
-    bl patch_render_stats
-    pop {r4, r5, r12, pc}
-
 /* Only the taken branch after a complete foreground pass is redirected.
- * The held/spinning path does not feed the watchdog. Preserve flags and
- * volatile registers that the inlined executive keeps across that branch. */
+ * Preserve flags and volatile registers that the inlined executive keeps
+ * across that branch. */
 .global patch_foreground_hook
 patch_foreground_hook:
     push {r0-r3, r12, lr}
@@ -56,9 +38,7 @@ patch_foreground_hook:
     pop {r0-r3, r12, lr}
     b exec_foreground_check_hold
 
-/* A folder/sample load can stay inside one foreground pass for much longer
- * than the watchdog period. Successful disk reads are real work checkpoints.
- * During a folder load one-sector reads come from the sector cache when they
+/* During a folder load one-sector reads come from the sector cache when they
  * can. Preserve the stock return value and its stronger r3 preservation. */
 .global patch_disk_read, patch_disk_write
 patch_disk_read:
@@ -84,8 +64,6 @@ patch_disk_read:
     mov r3, r7
     bl sector_cache_fill
 1:  mov r0, r8
-    bl patch_storage_progress
-    mov r0, r8
     pop {r3-r9, pc}
 stock_disk_read:
     add r0, r0, r0, lsl #1
@@ -97,16 +75,6 @@ patch_disk_write:
     pop {r0-r4, lr}
     add r0, r0, r0, lsl #1
     b fatfs_disk_write + 4
-
-/* Replays each hooked function's first stock instruction, then resumes it. */
-.equ MIDI_MANAGER_TRANSMIT_READY, 0x104
-.global stock_cv_transmit, stock_program_transmit
-stock_cv_transmit:
-    push {r4-r11, lr}
-    b midi_transmit_cv_changes + 4
-stock_program_transmit:
-    ldrb r3, [r0, #MIDI_MANAGER_TRANSMIT_READY]
-    b midi_transmit_preset_program_change + 4
 
 /* Preferences hooks. The screen hook is entered by a branch at the stock
  * entry; the replay stubs run each replaced first instruction. */
@@ -157,24 +125,6 @@ display_glyph_hook:
     push {r4-r11, lr}
     b ui_draw_proportional_glyph + 4
 
-/* Capture only after the stock compositor has completed a display pass. */
-.global screenshot_display_hook
-screenshot_display_hook:
-    push {r4, lr}
-    bl screenshot_display_stock
-    bl screenshot_after_display
-    pop {r4, pc}
-screenshot_display_stock:
-    push {r4-r11, lr}
-    b cdisplay_task_service + 4
-
-/* Replaces the panel dispatcher's button-pin read; the record being
- * scanned is in r4 there. */
-.global panel_pin_read_hook
-panel_pin_read_hook:
-    mov r2, r4
-    b panel_pin_read
-
 /* The reset handler's final bx r10 enters the C runtime with lr set to its
  * idle loop; run the patch reset entry first, then take that branch
  * unchanged. */
@@ -184,80 +134,6 @@ patch_reset_hook:
     bl patch_reset_entry
     pop {r0-r5, r10, lr}
     bx r10
-
-/* Each stub replaces one bl in the stock boot path: log the stage, then
- * tail-call the stock target with the caller's arguments and lr intact. */
-.macro TRACE_CALL stage, target
-.global trace_call_\stage
-trace_call_\stage:
-    push {r0-r5, r12, lr}
-    mov r0, #\stage
-    bl trace_stage
-    pop {r0-r5, r12, lr}
-    b \target
-.endm
-TRACE_CALL TRACE_STAGE_MAIN, main
-TRACE_CALL TRACE_STAGE_MMU_PREPARE, mmu_table_clear_and_cp15_prep
-TRACE_CALL TRACE_STAGE_MMU_ENABLE, mmu_enable_after_table_build
-TRACE_CALL TRACE_STAGE_CACHE_ENABLE, arm_cache_enable_mask
-TRACE_CALL TRACE_STAGE_ENGINE_MEMORY, audio_engine_shared_memory_bootstrap
-TRACE_CALL TRACE_STAGE_TIMERS, dmtimer2_3_initialize_and_register_irqs
-TRACE_CALL TRACE_STAGE_BOARD_GPIO, am335x_board_gpio_clock_reset_pinmux_init
-TRACE_CALL TRACE_STAGE_GPMC, gpmc_cs0_init_and_pinmux
-TRACE_CALL TRACE_STAGE_MCSPI_BOOT, mcspi_bootstrap_and_dma_setup
-TRACE_CALL TRACE_STAGE_MCASP0_SETUP, mcasp0_audio_stream_setup
-TRACE_CALL TRACE_STAGE_MCASP1_BRINGUP, mcasp1_audio_bringup
-TRACE_CALL TRACE_STAGE_MCSPI_ENABLE, mcspi_enable_ch0_both
-TRACE_CALL TRACE_STAGE_MCASP0_START, mcasp0_tx_start
-TRACE_CALL TRACE_STAGE_MCASP1_RELEASE, mcasp1_release_state_machines_and_frames
-TRACE_CALL TRACE_STAGE_IRQ_ENABLE, arm_enable_irq
-TRACE_CALL TRACE_STAGE_TSCADC, tscadc_fifo0_edma_mailbox_setup
-TRACE_CALL TRACE_STAGE_MMCHS, mmchs_pair_driver_init
-TRACE_CALL TRACE_STAGE_MOUNT_BOOT, filesystem_register_and_mount_volume
-TRACE_CALL TRACE_STAGE_MOUNT_PANEL, filesystem_register_and_mount_volume
-TRACE_CALL TRACE_STAGE_OLED, ssd1351_oled_bootstrap
-TRACE_CALL TRACE_STAGE_OLED_DMA, oled_edma_init
-TRACE_CALL TRACE_STAGE_LATE_STARTUP, application_late_startup_initialize
-TRACE_CALL TRACE_STAGE_FOREGROUND_LOOP, exec_foreground_main_loop
-TRACE_CALL TRACE_STAGE_TIMER_CLOCKS, am335x_prcm_enable_dmtimer2_3
-TRACE_CALL TRACE_STAGE_TIMER_IRQ_ENABLE, arm_enable_irq
-TRACE_CALL TRACE_STAGE_TIMER_INTC_RESET, intc_initialize_controller_and_handler_table
-TRACE_CALL TRACE_STAGE_TIMER2_HANDLER, irq_handler_table_set
-TRACE_CALL TRACE_STAGE_TIMER2_ROUTE, intc_configure_irq_priority_route
-TRACE_CALL TRACE_STAGE_TIMER2_UNMASK, intc_unmask_irq
-TRACE_CALL TRACE_STAGE_TIMER3_HANDLER, irq_handler_table_set
-TRACE_CALL TRACE_STAGE_TIMER3_ROUTE, intc_configure_irq_priority_route
-TRACE_CALL TRACE_STAGE_TIMER3_UNMASK, intc_unmask_irq
-
-/* Copied to TRAMPOLINE_BASE in DDR and run after all files close and DMA is
- * quiescent. No stack, literals or calls after the payload starts
- * overwriting the application. Enter the image in Supervisor mode, as the
- * boot loader does. */
-.equ ARM_MODE_SUPERVISOR, 0x13
-.global trampoline_start, trampoline_end
-trampoline_start:
-    cpsid if, #ARM_MODE_SUPERVISOR
-    mrc p15, 0, r3, c1, c0, 0
-    bic r3, r3, #SCTLR_MMU_ENABLE
-    mcr p15, 0, r3, c1, c0, 0
-    isb
-    mov r2, #IMAGE_LOAD_ADDRESS
-1:  ldr r3, [r0], #4
-    str r3, [r2], #4
-    subs r1, r1, #4
-    bne 1b
-    dsb
-    mov r3, #0
-    mcr p15, 0, r3, c7, c5, 0
-    mcr p15, 0, r3, c7, c5, 6
-    mcr p15, 0, r3, c8, c7, 0
-    dsb
-    isb
-    mov r0, #0
-    mov r1, #0
-    mov r2, #0
-    mov pc, #IMAGE_LOAD_ADDRESS
-trampoline_end:
 
 .fpu neon
 /* EQ panel entry/replay stubs. Scalar C uses the soft PCS; the stock

@@ -155,36 +155,6 @@ patch_channel_eq:
     cmp r9, #0
     subne r9, r9, #1
     strne r9, [r12, #8]
-    /* Update mode fade (update.c): scale all eight channels by the current
-     * gain and move it one step toward its target. */
-    ldr r3, =patch_output_gain
-    ldmia r3, {r4, r5, r6}
-    cmp r4, r5
-    beq .Lgain_steady
-.Lgain_apply:
-    vdup.32 q0, r4
-    vqrdmulh.s32 q4, q4, q0
-    vqrdmulh.s32 q5, q5, q0
-    cmp r4, r5
-    bgt .Lgain_down
-    sub r7, r5, r4
-    cmp r7, r6
-    addhi r4, r4, r6
-    movls r4, r5
-    str r4, [r3]
-    b .Lgain_done
-.Lgain_down:
-    sub r7, r4, r5
-    cmp r7, r6
-    subhi r4, r4, r6
-    movls r4, r5
-    str r4, [r3]
-    b .Lgain_done
-.Lgain_steady:
-    mvn r7, #0x80000000
-    cmp r4, r7
-    bne .Lgain_apply
-.Lgain_done:
     ldr r3, =patch_channel_out
     vst1.32 {d8-d11}, [r3]
     ldr r12, =patch_channel_fx_hook

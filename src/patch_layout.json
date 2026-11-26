@@ -26,46 +26,16 @@
  },
  "hooks": [
   {
-   "address": "0x80048f6c",
-   "instruction": "b",
-   "target": "patch_rx_poll",
-   "site": "midi_rx_poll"
-  },
-  {
    "address": "0x80046e9c",
    "instruction": "b",
-   "target": "sysex_panel_service",
+   "target": "patch_panel_service",
    "site": "midi_service_noop"
-  },
-  {
-   "address": "0x80046ba4",
-   "instruction": "b",
-   "target": "patch_cv_transmit",
-   "site": "midi_transmit_cv_changes"
-  },
-  {
-   "address": "0x80046ea0",
-   "instruction": "b",
-   "target": "patch_program_transmit",
-   "site": "midi_transmit_preset_program_change"
-  },
-  {
-   "address": "0x8006bbb0",
-   "instruction": "b",
-   "target": "patch_uart_put",
-   "site": "uart_fifo_char_put"
   },
   {
    "address": "0x80069504",
    "instruction": "b",
    "target": "display_enqueue_hook",
    "site": "oled_enqueue_transfer"
-  },
-  {
-   "address": "0x8002eed4",
-   "instruction": "b",
-   "target": "screenshot_display_hook",
-   "site": "cdisplay_task_service"
   },
   {
    "address": "0x80005898",
@@ -290,22 +260,10 @@
    "site": "call of uart0_module_clock_and_bootstrap"
   },
   {
-   "address": "0x80067964",
-   "instruction": "bl",
-   "target": "patch_render",
-   "site": "call of process_mcspi_ring_frame_simd"
-  },
-  {
    "address": "0x8006e14c",
    "instruction": "bl",
    "target": "patch_demangle_disabled",
    "site": "call of __cxa_demangle"
-  },
-  {
-   "address": "0x800396d8",
-   "instruction": "bl",
-   "target": "panel_pin_read_hook",
-   "site": "call of gpio_read_input_bit"
   },
   {
    "address": "0x80042d90",
@@ -455,199 +413,7 @@
    "address": "0x800000fc",
    "instruction": "b",
    "target": "patch_reset_hook",
-   "site": "reset entry: mask INTC, trial trace"
-  },
-  {
-   "address": "0x8000029c",
-   "instruction": "bl",
-   "target": "trace_call_2",
-   "site": "trial trace: main"
-  },
-  {
-   "address": "0x80064fdc",
-   "instruction": "bl",
-   "target": "trace_call_3",
-   "site": "trial trace: mmu_prepare"
-  },
-  {
-   "address": "0x80065008",
-   "instruction": "bl",
-   "target": "trace_call_4",
-   "site": "trial trace: mmu_enable"
-  },
-  {
-   "address": "0x80065010",
-   "instruction": "bl",
-   "target": "trace_call_5",
-   "site": "trial trace: cache_enable"
-  },
-  {
-   "address": "0x80065014",
-   "instruction": "bl",
-   "target": "trace_call_6",
-   "site": "trial trace: engine_memory"
-  },
-  {
-   "address": "0x80065018",
-   "instruction": "bl",
-   "target": "trace_call_7",
-   "site": "trial trace: timers"
-  },
-  {
-   "address": "0x8006501c",
-   "instruction": "bl",
-   "target": "trace_call_8",
-   "site": "trial trace: board_gpio"
-  },
-  {
-   "address": "0x80065020",
-   "instruction": "bl",
-   "target": "trace_call_9",
-   "site": "trial trace: gpmc"
-  },
-  {
-   "address": "0x80065024",
-   "instruction": "bl",
-   "target": "trace_call_10",
-   "site": "trial trace: mcspi_boot"
-  },
-  {
-   "address": "0x80065054",
-   "instruction": "bl",
-   "target": "trace_call_11",
-   "site": "trial trace: mcasp0_setup"
-  },
-  {
-   "address": "0x80065084",
-   "instruction": "bl",
-   "target": "trace_call_12",
-   "site": "trial trace: mcasp1_bringup"
-  },
-  {
-   "address": "0x80065088",
-   "instruction": "bl",
-   "target": "trace_call_13",
-   "site": "trial trace: mcspi_enable"
-  },
-  {
-   "address": "0x8006508c",
-   "instruction": "bl",
-   "target": "trace_call_14",
-   "site": "trial trace: mcasp0_start"
-  },
-  {
-   "address": "0x80065090",
-   "instruction": "bl",
-   "target": "trace_call_15",
-   "site": "trial trace: mcasp1_release"
-  },
-  {
-   "address": "0x80065094",
-   "instruction": "bl",
-   "target": "trace_call_16",
-   "site": "trial trace: irq_enable"
-  },
-  {
-   "address": "0x800650c4",
-   "instruction": "bl",
-   "target": "trace_call_17",
-   "site": "trial trace: tscadc"
-  },
-  {
-   "address": "0x800650f4",
-   "instruction": "bl",
-   "target": "trace_call_18",
-   "site": "trial trace: mmchs"
-  },
-  {
-   "address": "0x80065108",
-   "instruction": "bl",
-   "target": "trace_call_19",
-   "site": "trial trace: mount_boot"
-  },
-  {
-   "address": "0x8006511c",
-   "instruction": "bl",
-   "target": "trace_call_20",
-   "site": "trial trace: mount_panel"
-  },
-  {
-   "address": "0x8006562c",
-   "instruction": "bl",
-   "target": "trace_call_23",
-   "site": "trial trace: oled"
-  },
-  {
-   "address": "0x80065630",
-   "instruction": "bl",
-   "target": "trace_call_24",
-   "site": "trial trace: oled_dma"
-  },
-  {
-   "address": "0x80065634",
-   "instruction": "bl",
-   "target": "trace_call_25",
-   "site": "trial trace: late_startup"
-  },
-  {
-   "address": "0x80065638",
-   "instruction": "bl",
-   "target": "trace_call_26",
-   "site": "trial trace: foreground_loop"
-  },
-  {
-   "address": "0x8006af1c",
-   "instruction": "bl",
-   "target": "trace_call_29",
-   "site": "trial trace: timer_clocks"
-  },
-  {
-   "address": "0x8006af20",
-   "instruction": "bl",
-   "target": "trace_call_30",
-   "site": "trial trace: timer_irq_enable"
-  },
-  {
-   "address": "0x8006af24",
-   "instruction": "bl",
-   "target": "trace_call_31",
-   "site": "trial trace: timer_intc_reset"
-  },
-  {
-   "address": "0x8006af34",
-   "instruction": "bl",
-   "target": "trace_call_32",
-   "site": "trial trace: timer2_handler"
-  },
-  {
-   "address": "0x8006af44",
-   "instruction": "bl",
-   "target": "trace_call_33",
-   "site": "trial trace: timer2_route"
-  },
-  {
-   "address": "0x8006af4c",
-   "instruction": "bl",
-   "target": "trace_call_34",
-   "site": "trial trace: timer2_unmask"
-  },
-  {
-   "address": "0x8006af5c",
-   "instruction": "bl",
-   "target": "trace_call_35",
-   "site": "trial trace: timer3_handler"
-  },
-  {
-   "address": "0x8006af6c",
-   "instruction": "bl",
-   "target": "trace_call_36",
-   "site": "trial trace: timer3_route"
-  },
-  {
-   "address": "0x8006af74",
-   "instruction": "bl",
-   "target": "trace_call_37",
-   "site": "trial trace: timer3_unmask"
+   "site": "reset entry: mask INTC"
   },
   {
    "address": "0x8002d2e4",

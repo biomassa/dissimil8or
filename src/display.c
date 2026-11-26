@@ -7,7 +7,7 @@
  * text is white on black and reverse-video selections stay inverted.
  * Everything white also turns every remaining non-black pixel white as each
  * shadow rectangle is queued for the panel, which covers lines, meters, and
- * waveforms. Both change the shadow image itself, so screenshots show them. */
+ * waveforms. Both change the shadow image itself. */
 
 static u32 display_mode = DISPLAY_MODE_STOCK;
 
@@ -50,14 +50,4 @@ void display_before_enqueue(u32 kind, u32 x, u32 y, u32 width, u32 height)
 void display_select_mode(u32 mode)
 {
     display_mode = mode;
-}
-
-int display_set_mode(u32 mode)
-{
-    if (mode > DISPLAY_MODE_ALL_WHITE) return 0;
-    display_select_mode(mode);
-    /* An impossible previous page makes the next display pass redraw the
-     * whole current page in the new mode. */
-    REG32(CDISPLAY_TASK_OBJECT + UI_PAGE_RENDER_PREVIOUS_PAGE) = ~0u;
-    return 1;
 }
