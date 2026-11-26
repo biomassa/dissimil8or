@@ -55,12 +55,12 @@ extern u8 patch_storage_start[], patch_storage_end[];
 #define SECTOR_CACHE_SLOTS        4096u /* a power of two */
 #define SECTOR_BYTES              512u
 #define EXTENSION_MAGIC           0x31545845u /* "EXT1" after "SQA8" */
-#define EXTENSION_PATH_PREFIX     "0:/ext-"
-#define EXTENSION_BOOT_VOLUME     '0'
-#define EXTENSION_CARD_VOLUME     '1'         /* the front panel's card */
-#define EXTENSION_PATH_BYTES      32u
+/* Where MLO leaves the extension the patcher appends to `app`: the load
+ * address plus the stock payload (patch_layout.json extension.append_offset
+ * less the 8-byte header). */
+#define EXTENSION_APP_COPY        0x8009bac8u
 #define CACHE_LINE_BYTES          64u         /* Cortex-A8 L1 */
-enum { EXTENSION_UNTRIED, EXTENSION_LOADED, EXTENSION_MISSING, EXTENSION_INVALID, EXTENSION_IO_ERROR };
+enum { EXTENSION_UNTRIED, EXTENSION_LOADED, EXTENSION_INVALID };
 /* Grain mode (grain.S, ext/grains.c): the renderer records each channel's
  * pitch step every frame, a signed Q25 count of sample frames per output
  * frame, and while a hook is set it hands the hook the eight rendered Q31
@@ -221,18 +221,13 @@ void free(void *block);
 #define FIL_BYTES                 0x40u
 #define FIL_FILE_SIZE             0x0cu
 #define FA_READ                   0x01u
-#define FA_WRITE_CREATE_ALWAYS    0x0au
 #define FA_WRITE                  0x02u /* existing file */
 typedef struct { u32 words[FIL_BYTES / 4]; } FIL;
 int fatfs_open(FIL *file, const char *path, u32 mode);
 int resource_read_bytes(FIL *file, void *buffer, u32 bytes, u32 *done);
 int resource_write_bytes(FIL *file, const void *buffer, u32 bytes, u32 *done);
-int fatfs_sync_file(FIL *file);
 int resource_close(FIL *file);
-int fatfs_unlink(const char *path);
-int fatfs_rename(const char *from, const char *to);
 int resource_seek_absolute(FIL *file, u32 offset);
-#define FR_NO_FILE                4
 
 /* CPU helpers (entry.S). */
 u32 cpu_irq_save(void);
@@ -283,7 +278,7 @@ void record_foreground_poll(void);
 
 /* extension.c */
 void extension_foreground_poll(void);
-int extension_missing(void);
+int extension_failed(void);
 
 /* boot.c */
 void patch_reset_entry(void);

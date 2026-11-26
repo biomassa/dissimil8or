@@ -54,15 +54,15 @@ def branch_target(address: int, word: bytes, instruction: str) -> int:
 
 def decode_patch(data: bytes, layout: dict) -> dict:
     """Check a patch against the layout: it may only fill the overlay region,
-    replace the listed instructions with branches into it, and copy the listed
-    stock ranges."""
+    replace the listed instructions with branches into it, copy the listed
+    stock ranges, and append the extension image after the stock image."""
     if len(data) > MAX_PATCH_BYTES:
         raise ValueError("patch exceeds size limit")
     patch = json.loads(data)
     required = {"format", "base_sha256", "overlay", "hooks", "splices", "extension"}
     if not isinstance(patch, dict) or not required <= set(patch) <= required | {"result"}:
         raise ValueError("invalid patch fields")
-    if type(patch["format"]) is not int or patch["format"] != 1:
+    if type(patch["format"]) is not int or patch["format"] != 2:
         raise ValueError("unsupported patch format")
     if patch["base_sha256"] != layout["firmware"]["app_sha256"]:
         raise ValueError("patch targets an unsupported firmware")
@@ -138,7 +138,7 @@ def read_app(data: bytes, layout: dict) -> bytes:
 
 
 def apply_patch(app: bytes, patch_data: bytes, layout: dict | None = None) -> tuple[bytes, bytes, str]:
-    """Returns the patched `app`, its extension image and the build ID."""
+    """Returns the patched `app` with its extension image appended, that image and the build ID."""
     layout = layout or load_layout()
     patch = decode_patch(patch_data, layout)
     stock = read_app(app, layout)
@@ -162,12 +162,19 @@ def apply_patch(app: bytes, patch_data: bytes, layout: dict | None = None) -> tu
     build_id = hashlib.sha256(payload).digest()[:8]
     image[build_id_at:build_id_at + len(build_id)] = build_id
     struct.pack_into("<I", image, crc_at, zlib.crc32(payload))
+    payload.release()
     # The extension names the build it links against and carries its own CRC.
     fields = layout["extension"]
     extension = bytearray(patch["extension"])
     at = number(fields["build_id_offset"])
     extension[at:at + len(build_id)] = build_id
     struct.pack_into("<I", extension, number(fields["crc_offset"]), zlib.crc32(extension))
+    # One file: MLO loads it all, and the overlay's reset entry moves the
+    # extension into place. The header's first word is the file's length.
+    if len(image) != number(fields["append_offset"]):
+        raise ValueError("extension append offset differs from the stock image's end")
+    image += extension
+    struct.pack_into("<I", image, 0, len(image))
     result = patch["result"]
     if result and (result["build_id"] != build_id.hex() or result["app_sha256"] != sha256(image) or
                    result["extension_sha256"] != sha256(extension)):
@@ -180,7 +187,7 @@ def main() -> None:
     parser.add_argument("firmware", type=Path, help="Rossum's v3.04 zip or its `app` file, downloaded separately")
     parser.add_argument("patch", type=Path, help="the .a8patch file")
     parser.add_argument("-o", "--output", type=Path, required=True,
-                        help="folder for the two files to copy to the card; existing files are never overwritten")
+                        help="folder for the `app` to copy to the card; an existing file is never overwritten")
     args = parser.parse_args()
     try:
         layout = load_layout()
@@ -188,16 +195,14 @@ def main() -> None:
             patch_data = source.read(MAX_PATCH_BYTES + 1)
         with args.firmware.open("rb") as source:
             firmware = source.read(MAX_DOWNLOAD_BYTES + 1)
-        app, extension, build_id = apply_patch(firmware, patch_data, layout)
+        app, _, build_id = apply_patch(firmware, patch_data, layout)
         args.output.mkdir(parents=True, exist_ok=True)
-        names = ("app", layout["extension"]["name"].replace("{build_id}", build_id))
-        for name, data in zip(names, (app, extension)):
-            with (args.output / name).open("xb") as output:
-                output.write(data)
+        with (args.output / "app").open("xb") as output:
+            output.write(app)
     except (OSError, ValueError, zipfile.BadZipFile) as error:
         parser.error(str(error))
-    print(f"Created {args.output / names[0]} and {args.output / names[1]}\nBuild {build_id}; app SHA-256 {sha256(app)}")
-    print("Copy both to the root of the card, then use Utilities > Load Software. Keep Rossum's download for going back.")
+    print(f"Created {args.output / 'app'}\nBuild {build_id}; app SHA-256 {sha256(app)}")
+    print("Copy it to the root of the card, then use Utilities > Load Software. Keep Rossum's download for going back.")
 
 
 if __name__ == "__main__":

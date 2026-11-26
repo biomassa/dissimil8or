@@ -18,7 +18,7 @@ import {readFileSync} from 'node:fs';
 import {patchFirmware, sha256, zipFiles} from './web/patcher.mjs';
 const [patch, layout, stock] = process.argv.slice(-3).map(path => readFileSync(path));
 const result = await patchFirmware(new Uint8Array(stock), {patch: JSON.parse(patch), layout: JSON.parse(layout)});
-zipFiles([{name: 'app', data: result.app}, {name: result.extensionName, data: result.extension}]);
+zipFiles([{name: 'app', data: result.app}]);
 console.log(JSON.stringify({build_id: result.buildId, app: await sha256(result.app), extension: await sha256(result.extension)}));
 """
 

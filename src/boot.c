@@ -16,9 +16,30 @@ static void intc_reset(void)
         if (REG32(INTC_BASE + INTC_SYSSTATUS) & INTC_SYSSTATUS_RESETDONE) break;
 }
 
-/* First patch code of every boot, before the C runtime; MMU is off. */
+/* The patcher appends the extension image to `app` after the stock image,
+ * and MLO loads it with the rest. The stock reset path clears its BSS next,
+ * from just past the image, so the image is copied into place first. A word
+ * loop: with the MMU off memory is strongly ordered, and the image is
+ * word-aligned at both ends. extension.c checks the copy before using it;
+ * without one the header is cleared so that check fails. */
+static void extension_place(void)
+{
+    const struct extension_header *h = (const struct extension_header *)EXTENSION_APP_COPY;
+    volatile u32 *to = (volatile u32 *)EXTENSION_BASE;
+    if (h->magic[0] != PATCH_MAGIC_0 || h->magic[1] != EXTENSION_MAGIC ||
+        h->file_bytes < sizeof(*h) || h->file_bytes > EXTENSION_MAX_BYTES) {
+        for (u32 i = 0; i < sizeof(*h) / 4; ++i) to[i] = 0;
+        return;
+    }
+    const u32 *from = (const u32 *)h;
+    for (u32 i = 0; i < (h->file_bytes + 3) / 4; ++i) to[i] = from[i];
+}
+
+/* First patch code of every boot, before the stock BSS clear and the C
+ * runtime; MMU is off. */
 void patch_reset_entry(void)
 {
+    extension_place();
     memset(patch_storage_start, 0, (u32)(patch_storage_end - patch_storage_start));
     intc_reset();
 }

@@ -22,7 +22,7 @@
   "build_id_offset": 8,
   "file_bytes_offset": 16,
   "crc_offset": 24,
-  "name": "ext-{build_id}.bin"
+  "append_offset": 637648
  },
  "hooks": [
   {
@@ -410,10 +410,10 @@
    "site": "call of memcpy"
   },
   {
-   "address": "0x800000fc",
+   "address": "0x800000dc",
    "instruction": "b",
    "target": "patch_reset_hook",
-   "site": "reset entry: mask INTC"
+   "site": "reset_clear_bss"
   },
   {
    "address": "0x8002d2e4",

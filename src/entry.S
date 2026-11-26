@@ -125,15 +125,17 @@ display_glyph_hook:
     push {r4-r11, lr}
     b ui_draw_proportional_glyph + 4
 
-/* The reset handler's final bx r10 enters the C runtime with lr set to its
- * idle loop; run the patch reset entry first, then take that branch
- * unchanged. */
+/* Replaces the reset handler's load of its BSS start, the first step of its
+ * BSS clear: the patch reset entry runs before that clear wipes the
+ * extension image appended after the stock image. Stacks are set by then.
+ * The replaced load is PC-relative, so its value is loaded here. */
 .global patch_reset_hook
 patch_reset_hook:
-    push {r0-r5, r10, lr}
+    push {r4, lr}
     bl patch_reset_entry
-    pop {r0-r5, r10, lr}
-    bx r10
+    pop {r4, lr}
+    ldr r0, =stock_bss_start
+    b reset_clear_bss + 4
 
 .fpu neon
 /* EQ panel entry/replay stubs. Scalar C uses the soft PCS; the stock

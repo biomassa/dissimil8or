@@ -2,8 +2,8 @@
 
 This repository builds an unofficial firmware extension for the Rossum
 Electro-Music Assimil8or. C and assembly under `src/` are the overlay that
-replaces a reclaimed region of the stock image; `ext/` is the second image
-loaded from the card. `src/stock_abi.ld` holds the stock addresses the code
+replaces a reclaimed region of the stock image; `ext/` is the second image,
+appended to `app` after the stock image and moved into place at boot. `src/stock_abi.ld` holds the stock addresses the code
 links against and `src/patch_layout.json` the instructions the patch
 replaces. `tools/make_patch.py` builds the patch, and `patcher.py` and
 `web/` apply it to a user's own copy of Rossum's software. Never add Rossum
@@ -21,8 +21,8 @@ diagnoses end with findings unless implementation is requested.
 Validate external data at its entry point and trust internal callers. Keep
 the stock-software hash, the overlay bounds, the hook and splice checks, and
 the result hashes intact. A patch may only fill the overlay region, replace
-the listed instructions with branches into it, and copy the listed stock
-ranges. Delete dead code with its build entries. Do not add durable tests
+the listed instructions with branches into it, copy the listed stock
+ranges, and append the extension image after the stock image. Delete dead code with its build entries. Do not add durable tests
 for new work; use existing checks and focused temporary experiments.
 
 `PRESET_FORMAT.md` is a contract other people's editors depend on. Change

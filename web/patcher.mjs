@@ -84,12 +84,12 @@ function branchTarget(address, word, instruction) {
 }
 
 // Check a patch against the layout: it may only fill the overlay region,
-// replace the listed instructions with branches into it, and copy the listed
-// stock ranges.
+// replace the listed instructions with branches into it, copy the listed
+// stock ranges, and append the extension image after the stock image.
 export function decodePatch(bundle) {
   require(fields(bundle, 'patch,layout'), 'Invalid patch bundle.');
   const {patch, layout} = bundle;
-  require(fields(patch, 'format,base_sha256,overlay,hooks,splices,extension', 'result') && patch.format === 1 &&
+  require(fields(patch, 'format,base_sha256,overlay,hooks,splices,extension', 'result') && patch.format === 2 &&
     patch.base_sha256 === layout.firmware.app_sha256, 'Unsupported patch.');
   const start = number(layout.overlay.start), end = number(layout.overlay.end);
   const overlay = fromHex(patch.overlay);
@@ -144,7 +144,7 @@ export function decodePatch(bundle) {
   return {overlay, hooks, splices, extension, result: patch.result};
 }
 
-// Returns the patched `app`, its extension image and the build ID.
+// Returns the patched `app` with its extension image appended, that image and the build ID.
 export async function patchFirmware(file, bundle) {
   const {layout} = bundle;
   const patch = decodePatch(bundle);
@@ -175,15 +175,22 @@ export async function patchFirmware(file, bundle) {
   const extension = patch.extension.slice();
   extension.set(buildId, layout.extension.build_id_offset);
   new DataView(extension.buffer).setUint32(layout.extension.crc_offset, crc32(extension), true);
+  // One file: MLO loads it all, and the overlay's reset entry moves the
+  // extension into place. The header's first word is the file's length.
+  require(image.length === layout.extension.append_offset, 'Invalid patch layout.');
+  const app = new Uint8Array(image.length + extension.length);
+  app.set(image);
+  app.set(extension, image.length);
+  new DataView(app.buffer).setUint32(0, app.length, true);
   const id = toHex(buildId);
   if (patch.result) {
-    require(patch.result.build_id === id && patch.result.app_sha256 === await sha256(image) &&
+    require(patch.result.build_id === id && patch.result.app_sha256 === await sha256(app) &&
       patch.result.extension_sha256 === await sha256(extension), 'The patched files failed verification.');
   }
-  return {app: image, extension, buildId: id, extensionName: layout.extension.name.replace('{build_id}', id)};
+  return {app, extension, buildId: id};
 }
 
-// A zip of stored files, for one download holding both.
+// A zip of stored files, for the download.
 export function zipFiles(files) {
   const records = [], central = [];
   let offset = 0;

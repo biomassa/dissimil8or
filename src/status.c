@@ -25,13 +25,12 @@ static int status_notice(const char *text)
     return 1;
 }
 
-/* Panel tick: a build that found no extension image on the boot volume or
- * the front card says so once. */
+/* Panel tick: a build whose extension image failed its check says so once. */
 void status_panel_tick(void)
 {
-    static u32 next_notice = STATUS_NOTICE_START_TICKS, missing_shown;
+    static u32 next_notice = STATUS_NOTICE_START_TICKS, failed_shown;
     u32 now = REG32(TICKS);
     if ((s32)(now - next_notice) < 0) return;
     next_notice = now + STATUS_NOTICE_REFRESH_TICKS;
-    if (extension_missing() && !missing_shown) missing_shown = status_notice("Extension not found");
+    if (extension_failed() && !failed_shown) failed_shown = status_notice("Extension damaged");
 }

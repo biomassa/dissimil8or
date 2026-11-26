@@ -158,7 +158,7 @@ def make_patch(prefix: str, overlay_sources: Path, extension_sources: Path, link
         raise ValueError("extension header moved")
     struct.pack_into("<II", image, number(fields["file_bytes_offset"]), len(image), bss_bytes)
 
-    patch = {"format": 1, "base_sha256": layout["firmware"]["app_sha256"], "overlay": overlay.hex(),
+    patch = {"format": 2, "base_sha256": layout["firmware"]["app_sha256"], "overlay": overlay.hex(),
              "hooks": hooks, "splices": splices, "extension": {"image": image.hex()}}
     decode_patch(json.dumps(patch).encode(), layout)
     patch["_summary"] = (f"{len(overlay)}/{end - start} overlay bytes, "
