@@ -36,9 +36,6 @@
 #define WARM_FRAMES           8       /* frames before an event that its code and lines start to be preloaded */
 #define WARM_LINES            8u      /* lines preloaded a frame */
 #define RANDOM_SEED           0x2545f491u
-/* timelock_set's fields, from Set parameter SET_TIME_LOCK (editor.c). */
-enum { TIMELOCK_SET_ON, TIMELOCK_SET_PLAYING, TIMELOCK_SET_TEMPO, TIMELOCK_SET_SPEED, TIMELOCK_SET_INPUT,
-       TIMELOCK_SET_PPQN, TIMELOCK_SET_BEATS, TIMELOCK_SET_FIELDS };
 #define PLAYHEAD_VECTOR       0x9ffff9c0u /* AUDIO_RENDER_PLAYHEAD_VECTOR_BASE: 64-bit, frame in the high word */
 #define PLAYHEAD_BYTES        8u
 #define STEP_TO_Q32           (32u - AUDIO_STEP_SHIFT)

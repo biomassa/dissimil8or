@@ -84,13 +84,6 @@
 #define ROUTE_VOLTS            5
 #define ROUTE_CENTS_PER_VOLT   1200
 #define ROUTE_COUNT_SCALE      (EQ_CV_COUNTS_FULL * EQ_CV_AMOUNT_MAX)
-/* A grain in the view: its sample frame, its window level in eighths, and
- * whether it sounds and plays backwards. */
-#define VIEW_SOUNDING          0x80000000u
-#define VIEW_REVERSE           0x40000000u
-#define VIEW_LEVEL_SHIFT       27u
-#define VIEW_FRAME_MASK        ((1u << VIEW_LEVEL_SHIFT) - 1u)
-#define VIEW_BYTES             (8u + GRAINS * 4u)
 const struct grain_route grain_routes[GRAIN_ROUTES] = {
     [GRAIN_ROUTE_SIZE] = {GRAIN_SIZE, 0}, [GRAIN_ROUTE_OVERLAP] = {GRAIN_OVERLAP, 0},
     [GRAIN_ROUTE_SPRAY] = {GRAIN_SPRAY, 2000}, [GRAIN_ROUTE_DETUNE] = {GRAIN_DETUNE, 1200},
@@ -140,7 +133,7 @@ static struct grain grains[GRAINS];
 static s32 countdown, norm;
 static s64 drift;
 static u32 heard; /* the playhead's place in its zone a frame ago */
-static u32 seed, spawned, skipped, stolen;
+static u32 seed;
 
 /* 2^(cents/1200) as Q16, within an octave either way. */
 u32 grain_ratio_q16(s32 cents)
@@ -340,7 +333,7 @@ static void spawn(struct grain *g, u32 channel, s32 step, u32 sounding, u32 due)
     s32 rate = wide > RATE_MAX ? RATE_MAX : (s32)wide;
     u32 span = (u32)(((u64)tuning.frames * (u32)rate) >> AUDIO_STEP_SHIFT) + SPAN_MARGIN;
     /* A voice that is not playing parks its playhead past the sample. */
-    if (at >= r->frames || rate < RATE_MIN || span >= r->frames) { ++skipped; return; }
+    if (at >= r->frames || rate < RATE_MIN || span >= r->frames) return;
 
     /* Scan drift moves the start around the zone; Spray scatters it. */
     s32 length = (s32)r->frames, moved = (s32)(drift >> 32);
@@ -376,7 +369,6 @@ static void spawn(struct grain *g, u32 channel, s32 step, u32 sounding, u32 due)
     g->phase = (g->phase_step >> INTERVAL_SHIFT) * due;
     g->fades = tuning.fades;
     g->fade = ONE_Q30; g->fade_step = 0;
-    ++spawned;
 }
 
 static inline s32 mul31(s32 x, u32 f) { return (s32)(((s64)x * (s32)f) >> 31); }
@@ -450,7 +442,7 @@ static void render(s32 *mix, const s32 *steps)
             ++sounding;
             if (!oldest || g->phase > oldest->phase) oldest = g;
         }
-        if (!taken) { taken = oldest; --sounding; ++stolen; }
+        if (!taken) { taken = oldest; --sounding; }
         u32 due = (u32)-countdown;
         countdown += (s32)tuning.interval;
         spawn(taken, channel, steps[channel], sounding, due);
@@ -464,7 +456,6 @@ static void render(s32 *mix, const s32 *steps)
             if (fade > STEAL_FADE_FRAMES) fade = STEAL_FADE_FRAMES;
             if (next_out && ~next_out->phase / next_out->phase_step > fade) {
                 next_out->fade_step = ONE_Q30 / (fade ? fade : 1u);
-                ++stolen;
             }
         }
     }
@@ -527,21 +518,20 @@ static void ranges_build(struct ranges *out, u32 channel)
     }
 }
 
-/* The audio interrupt's frame: Time Lock's channels, grain mode's channel,
- * then a channel armed for an audition. */
+/* The audio interrupt's frame: Time Lock's channels, then grain mode's
+ * channel. */
 static void frame(s32 *mix, const s32 *steps)
 {
     if (timelock_active()) timelock_frame(mix, steps);
     if (grain_channel != GRAIN_OFF) render(mix, steps);
-    audition_frame(mix, steps);
 }
 
-/* The hook runs only while Time Lock, grain mode or an audition needs it;
+/* The hook runs only while Time Lock or grain mode needs it;
  * the IRQ reads the pointer once per frame. */
 void audio_hook_update(void)
 {
     MEMORY_BARRIER();
-    patch_grain_hook = grain_channel != GRAIN_OFF || audition_armed() || timelock_active() ? frame : 0;
+    patch_grain_hook = grain_channel != GRAIN_OFF || timelock_active() ? frame : 0;
 }
 
 u32 grain_playing_channel(void) { return grain_channel; }
@@ -611,8 +601,6 @@ s32 grain_value(u32 channel, u32 field)
 s32 grain_low(u32 field) { return field == GRAIN_ON ? 0 : grain_ranges[field].low; }
 s32 grain_high(u32 field) { return field == GRAIN_ON ? 1 : grain_ranges[field].high; }
 u32 grain_revision(void) { return revision; }
-/* Checksum of every channel's fields and routes, for remote editors. */
-u32 grain_crc(void) { return ~crc32_update(~0u, patch_grains, sizeof(patch_grains)); }
 
 /* A preset load replaced the settings. Start the first channel marked as
  * playing, unless it is a Stereo/Right channel. */
@@ -669,82 +657,8 @@ void grains_foreground(void)
     derive();
 }
 
-/* Set one field and reply the stored value, or with GRAIN_SET_STATUS reply the
- * engine's state:
- *   u8 channel (FFh off), pair, sounding grains, the voice's zone;
- *   u32 grains started, skipped (the voice not playing, or the grain
- *   longer than its zone) and stolen (grains cut short to make room);
- *   s32 pitch step, u32 playhead frame, u32 the zone's first frame and
- *   frames; then the asking channel's fields as s16, Size first and Skew last.
- * GRAIN_SET_VIEW replies what is sounding, for a display: u8 channel (FFh off),
- * u8 the voice's zone, u16 zero, u32 playhead frame, then each grain as a
- * u32: its sample frame, window level in eighths from bit 27, bit 30
- * backwards, bit 31 sounding.
- * GRAIN_SET_ROUTE and the fifteen after it set a route's source, then its
- * amount; GRAIN_SET_ROUTES replies the channel's routes, source and amount as s8.
- * GRAIN_SET_SKEW sets Skew. */
-u32 grain_set(u32 channel, u32 field, s32 value, u8 *out, u32 *count)
-{
-    if (channel >= PRESET_CHANNELS || field > GRAIN_SET_SKEW ||
-        (field > GRAIN_SET_VIEW && field < GRAIN_SET_SLIDE)) return BAD_RANGE;
-    if (field == GRAIN_SET_ROUTES) {
-        const struct grain_settings *g = &patch_grains[channel];
-        for (u32 r = 0; r < GRAIN_ROUTES; ++r) { out[2*r] = (u8)g->source[r]; out[2*r + 1] = (u8)g->amount[r]; }
-        *count = 2 * GRAIN_ROUTES;
-        return OK;
-    }
-    if (field == GRAIN_SET_VIEW) {
-        u32 on = grain_channel != GRAIN_OFF, at = on ? grain_channel : channel;
-        memset(out, 0, VIEW_BYTES);
-        out[0] = (u8)grain_channel;
-        out[1] = (u8)(REG32(ZONE_SELECTOR_BASE + at * ZONE_SELECTOR_STRIDE) & ZONE_SELECTOR_MASK);
-        /* One frame's grains: the audio interrupt owns them. The playhead
-         * sent is where grains start, which Scan moves apart from the voice. */
-        u32 irq = cpu_irq_save();
-        u32 head = playhead(at);
-        const struct range *r = &tables[live].zone[out[1]];
-        if (on && head - r->first < r->frames) {
-            head = r->first + (u32)placed((s32)(head - r->first) + (s32)(drift >> 32), r);
-        }
-        put_u32(out + 4, head);
-        for (u32 n = 0; on && n < GRAINS; ++n) {
-            const struct grain *g = &grains[n];
-            if (!g->phase_step) continue;
-            u32 frame = (g->first + (u32)(g->position >> 32)) & VIEW_FRAME_MASK;
-            put_u32(out + 8 + n * 4, VIEW_SOUNDING | (g->step < 0 ? VIEW_REVERSE : 0) |
-                    (window(g) >> (30u - 3u) > 7u ? 7u : window(g) >> (30u - 3u)) << VIEW_LEVEL_SHIFT | frame);
-        }
-        cpu_irq_restore(irq);
-        *count = VIEW_BYTES;
-        return OK;
-    }
-    if (field == GRAIN_SET_STATUS) {
-        u32 sounding = 0, on = grain_channel != GRAIN_OFF, at = on ? grain_channel : channel;
-        for (u32 n = 0; n < GRAINS; ++n) sounding += grains[n].phase_step != 0;
-        const struct ranges *t = &tables[live];
-        u32 zone = REG32(ZONE_SELECTOR_BASE + at * ZONE_SELECTOR_STRIDE) & ZONE_SELECTOR_MASK;
-        out[0] = (u8)grain_channel; out[1] = (u8)(on && t->pair); out[2] = (u8)sounding; out[3] = (u8)zone;
-        put_u32(out + 4, spawned); put_u32(out + 8, skipped); put_u32(out + 12, stolen);
-        put_u32(out + 16, (u32)patch_grain_steps[at]);
-        put_u32(out + 20, REG32(PLAYHEAD_FRAME_BASE + at * PLAYHEAD_FRAME_STRIDE));
-        put_u32(out + 24, on ? t->zone[zone].first : 0); put_u32(out + 28, on ? t->zone[zone].frames : 0);
-        for (u32 n = GRAIN_SIZE; n < GRAIN_FIELDS; ++n) put_u16(out + 32 + (n - GRAIN_SIZE) * 2, (u32)patch_grains[channel].value[n]);
-        *count = 32 + (GRAIN_FIELDS - GRAIN_SIZE) * 2;
-        return OK;
-    }
-    if (field == GRAIN_SET_SLIDE) field = GRAIN_SLIDE;
-    else if (field == GRAIN_SET_SKEW) field = GRAIN_SKEW;
-    else if (field >= GRAIN_SET_ROUTE) field += GRAIN_REQUEST_ROUTE - GRAIN_SET_ROUTE;
-    u32 status = store(channel, field, value);
-    if (status != OK) return status;
-    put_u32(out, (u32)grain_value(channel, field));
-    *count = 4;
-    return OK;
-}
-
 void grains_init(void)
 {
-    spawned = skipped = stolen = 0;
     request.waiting = 0;
     adopt();
     patch_panel_page = &grain_page;

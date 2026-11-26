@@ -12,7 +12,6 @@ struct lock timelock_locks[PRESET_CHANNELS];
 static u32 sine[SINE_STEPS + 1];     /* Q30 sin(pi/2 i/SINE_STEPS) */
 static u32 reciprocal[FADES_MAX + 1]; /* Q16 / n: a fade's phase step */
 static u32 seed = RANDOM_SEED;
-struct timelock_stats { u32 joins, skipped, onsets, fills, runouts, resyncs, planned, waits; } timelock_stats;
 struct clock timelock_clocks[CLOCKS];
 static u32 events; /* left this frame: at most EVENTS_PER_FRAME, the rest a frame later */
 static u32 streams_live; /* reads fading out across the channels, counted each frame */
@@ -78,7 +77,6 @@ static inline void fade_start(struct fade *f, u32 frames, u32 law)
 }
 static inline int fade_done(const struct fade *f) { return f->phase >= (1u << 16); }
 
-static s32 clamp(s32 x, s32 low, s32 high) { return x < low ? low : x > high ? high : x; }
 static inline s32 saturate(s64 x) { return x > Q31_MAX ? Q31_MAX : x < Q31_MIN ? Q31_MIN : (s32)x; }
 /* A Q27 read times a Q30 gain, as Q31. */
 static inline s32 heard(s32 y, u32 g) { return high(y, (s32)(g >= ONE_Q30 ? Q31_MAX : g << 1)) << (1u + SAMPLE_SHIFT); }
@@ -200,7 +198,7 @@ COLD static void slice_plan(struct lock *l, const struct lock_zone *z, u32 own_q
 COLD static void join(struct lock *l, u32 c, u32 pair, const struct lock_zone *z, s64 now, s64 to, u32 frames, u32 law, int heard)
 {
     s64 gap = to - (now + l->lap);
-    if (gap < (s64)SKIP_Q32 && gap > -(s64)SKIP_Q32) { ++timelock_stats.skipped; return; }
+    if (gap < (s64)SKIP_Q32 && gap > -(s64)SKIP_Q32) return;
     if (heard) {
         struct stream *s = &l->streams[0];
         if (s->active) s = &l->streams[1];
@@ -227,7 +225,6 @@ COLD static void join(struct lock *l, u32 c, u32 pair, const struct lock_zone *z
     playhead_set(c, (u64)real);
     if (pair) playhead_set(c + 1, (u64)real);
     l->expect = real;
-    ++timelock_stats.joins;
 }
 
 /* The fading reads and the voice's gains, mixed into this frame. */
@@ -289,7 +286,6 @@ COLD static void engage(struct lock *l, const struct lock_zone *z, u32 zone, s64
     slice_plan(l, z, own_q16);
     l->o = (s32)output_frames(z, at - l->a);
     l->in.phase = 1u << 16;
-    ++timelock_stats.resyncs;
 }
 
 /* The next slice, a fill piece, the run-out, or holding the voice. */
@@ -316,14 +312,13 @@ COLD static void event(struct lock *l, u32 c, u32 pair, const struct lock_zone *
         slice_plan(l, z, t->own[c]);
         l->o = -(s32)output_frames(z, early);
         join(l, c, pair, z, now, to, PREROLL_FRAMES, law, heard);
-        ++timelock_stats.onsets;
         return;
     }
     if (l->mode == MODE_WAIT) { hold(l, c, pair, now, step); return; }
     if (l->mode == MODE_RUNOUT) {
         /* The slice's own audio ends: fade it in time. */
         if (!l->runout_phase && step > 0 && at + (s64)RUNOUT_FRAMES * per >= l->b) {
-            l->runout_phase = 1; l->mixing = 1; l->due = DUE_NONE; ++timelock_stats.runouts;
+            l->runout_phase = 1; l->mixing = 1; l->due = DUE_NONE;
         }
         return;
     }
@@ -340,12 +335,11 @@ COLD static void event(struct lock *l, u32 c, u32 pair, const struct lock_zone *
     }
     s64 hi = l->b - (s64)reads * per, to = l->timeline;
     u32 law = 0;
-    if (l->plan.key == l->serial && l->plan.kind == PLAN_FILL) { to += l->plan.offset; law = l->plan.law; ++timelock_stats.planned; }
+    if (l->plan.key == l->serial && l->plan.kind == PLAN_FILL) { to += l->plan.offset; law = l->plan.law; }
     ++l->serial;
     if (to < lo) to = lo;
     if (to > hi) to = hi;
     join(l, c, pair, z, now, to, l->xfade, law, 1);
-    ++timelock_stats.fills;
     l->due = last ? DUE_NONE : l->o + (s32)piece;
     l->next_piece = jittered(l->piece);
 }
@@ -475,7 +469,7 @@ static void channel_frame(u32 c, s32 *mix, const s32 *steps, const struct lock_t
     if (l->timeline >= l->onset_at) { if (room()) { l->warmed = 0; event(l, c, pair, z, t, now, step); } return; }
     if (l->o < l->due) return;
     /* A fill piece waits a frame while the channels' fades are full. */
-    if (l->mode == MODE_FILL && streams_live >= FILL_STREAMS_MAX && l->waited < FILL_WAIT_MAX) { l->due = l->o + 1; ++l->waited; ++timelock_stats.waits; return; }
+    if (l->mode == MODE_FILL && streams_live >= FILL_STREAMS_MAX && l->waited < FILL_WAIT_MAX) { l->due = l->o + 1; ++l->waited; return; }
     l->waited = 0;
     if (room()) { l->warmed = 0; event(l, c, pair, z, t, now, step); }
 }
@@ -752,40 +746,6 @@ void timelock_foreground(void)
     if (any != active) { active = any; audio_hook_update(); }
     for (u32 c = 0; c < PRESET_CHANNELS; ++c)
         if (timelock_tables[timelock_live].on[c]) joins_plan(c, &timelock_tables[timelock_live]);
-}
-
-/* Set parameter SET_TIME_LOCK + field (PROTOCOL.md); replies the stored value. */
-u32 timelock_set(u32 channel, u32 zone, u32 field, s32 value, u8 *out, u32 *count)
-{
-    if (channel >= PRESET_CHANNELS || zone > ZONES) return BAD_RANGE;
-    u32 c = master(channel);
-    s32 stored;
-    switch (field) {
-    case TIMELOCK_SET_PLAYING: {
-        struct timelock_tempo tempo;
-        timelock_tempo(channel, zone < ZONES ? zone : 0, &tempo);
-        memcpy(out, &timelock_stats, sizeof(timelock_stats));
-        memcpy(out + sizeof(timelock_stats), &tempo, sizeof(tempo));
-        *count = sizeof(timelock_stats) + sizeof(tempo);
-        return OK;
-    }
-    case TIMELOCK_SET_ON: stored = time_lock_channels[c] = value != 0; break;
-    case TIMELOCK_SET_TEMPO: stored = time_lock_tempo[c] = (u8)clamp(value, 0, TIME_LOCK_TEMPOS - 1); break;
-    case TIMELOCK_SET_SPEED: stored = time_lock_speed[c] = (s16)clamp(value, TIME_LOCK_SPEED_MIN, TIME_LOCK_SPEED_MAX); break;
-    case TIMELOCK_SET_INPUT:
-        time_lock_input[c] = (u8)(clamp(value, EQ_CV_SOURCE_OFF, EQ_CV_SOURCE_MAX) - EQ_CV_SOURCE_OFF);
-        stored = time_lock_input[c] + EQ_CV_SOURCE_OFF;
-        break;
-    case TIMELOCK_SET_PPQN: stored = time_lock_ppqn[c] = (u8)clamp(value, 0, TIME_LOCK_PPQN_MAX); break;
-    case TIMELOCK_SET_BEATS:
-        if (zone >= ZONES) return BAD_RANGE;
-        stored = time_lock_beats[c][zone] = (u8)clamp(value, 0, TIME_LOCK_BEATS_MAX);
-        break;
-    default: return BAD_RANGE;
-    }
-    put_u32(out, (u32)stored);
-    *count = 4;
-    return OK;
 }
 
 void timelock_init(void)
