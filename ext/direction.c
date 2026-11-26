@@ -51,6 +51,7 @@ enum { VOICE_IDLE, VOICE_PLAYING, VOICE_PARKED };
 struct voice {
     u8 state, reversed, down, inside; /* down: playing toward Sample Start; inside: in the loop */
     u8 splice;                        /* a jump was written: the next frame splices */
+    u8 starting;                      /* reversed, and not yet moved to Sample End */
     u32 fade, fade_frames;            /* frames left of the run-out fade, and its length */
     s32 offset[2], last[2][2];        /* the splice offsets; the last two outputs */
 };
@@ -90,7 +91,7 @@ static void start(struct voice *v, const struct direction_table *t, u32 c)
     memset(v, 0, sizeof(*v));
     v->state = VOICE_PLAYING;
     v->reversed = input != INPUT_NONE && high[input];
-    v->down = v->reversed;
+    v->down = v->starting = v->reversed;
 }
 
 /* One channel's frame; returns whether its loop is taken from the stage. */
@@ -106,13 +107,14 @@ static u32 channel_frame(u32 c, s32 *mix, const s32 *steps, const struct directi
         if (pair) mix[c + 1] = 0;
         return 1;
     }
-    if (BYTE(VOICE_ENDED + c) == VOICE_ENDED_YES && (triggers >> c & 1u)) { v->state = VOICE_IDLE; return 0; }
-
     u32 first = voice_frame(VOICE_START, c), end = voice_frame(VOICE_END, c);
     u32 loop = voice_frame(VOICE_LOOP_START, c), turn = loop + voice_frame(VOICE_LOOP_LENGTH, c);
-    if (end <= first + 2 * EDGE_FRAMES) { v->state = VOICE_IDLE; return 0; }
+    /* A note's block can latch a frame after its trigger (an empty one
+     * before): wait for it. */
+    if (end <= first + 2 * EDGE_FRAMES) return 0;
     if (turn > end) turn = end;
     s64 step = (s64)steps[c] << (32u - AUDIO_STEP_SHIFT), p = playhead_get(c);
+    if (BYTE(VOICE_ENDED + c) == VOICE_ENDED_YES && p >= frames_q32(end)) { v->state = VOICE_IDLE; return 0; }
 
     /* This frame's output: the splice, and the run-out fade. */
     if (!grains) {
@@ -129,7 +131,7 @@ static u32 channel_frame(u32 c, s32 *mix, const s32 *steps, const struct directi
     /* A reversed note starts at Sample End: stock read Sample Start this
      * frame, at the envelope's start. */
     s64 next;
-    if (!(triggers >> c & 1u) && v->reversed) next = frames_q32(end - EDGE_FRAMES);
+    if (v->starting) { next = frames_q32(end - EDGE_FRAMES); v->starting = 0; }
     else {
         s64 velocity = v->down ? -step : step;
         next = p + velocity;
