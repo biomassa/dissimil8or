@@ -50,7 +50,7 @@ static void draw(u32 channel, u32 field, u32 editing)
     heading(LEFT_X, LOOP_Y, "LOOP DIRECTION");
     value_text(line, c, FIELD_LOOP);
     text(LEFT_X, LOOP_Y + ROW_DY, line, field == FIELD_LOOP, gray);
-    if (gray) text(LEFT_X, NOTE_Y, "Off: Time Lock is on", 0, 1);
+    if (gray) text(LEFT_X, NOTE_Y, "Off: Time Lock on", 0, 1);
     if (editing && field < FIELDS) {
         value_text(line, c, field);
         ui_render_parameter_row(UI_PARAMETER_ROW_STYLE, 0, (field == FIELD_REVERSE ? REVERSE_Y : LOOP_Y) + ROW_DY + POPUP_DY,

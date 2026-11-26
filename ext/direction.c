@@ -35,7 +35,7 @@
 #define VOICE_ENDED_YES       0xffu
 #define REVERSE_HIGH          9830        /* 1.5 V: a note starts reversed */
 #define REVERSE_LOW           4915        /* 0.75 V: until it falls below */
-#define EDGE_FRAMES           4u          /* the cubic reads around a position */
+#define EDGE_FRAMES           4u          /* a reversed note starts this far inside Sample End */
 #define END_FADE_FRAMES       96u         /* 2 ms where a note runs out at Sample Start */
 #define SPLICE_DECAY_SHIFT    6u          /* the splice offset loses 1/64 a frame */
 #define INPUT_NONE            0xffu
