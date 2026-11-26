@@ -159,7 +159,7 @@ struct timelock_tempo { u32 beats, own_bpm10, bpm10; u8 guessed, clock_live, clo
 void timelock_tempo(u32 channel, u32 zone, struct timelock_tempo *out);
 u32 timelock_guess(const u8 *sample, u32 span, u32 rate);
 u32 grain_playing_channel(void); /* grains.c: PRESET_CHANNELS and above when off */
-u32 timelock_beat_q8(u32 channel); /* PRESET_CHANNELS: MIDI clock */
+u32 timelock_beat_q8(u32 channel);
 
 /* resample.c: a channel's output recorded into one of its zones. */
 void resample_button(u32 channel);

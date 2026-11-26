@@ -46,16 +46,14 @@
 #define CHANNEL_LOOP_OFF      0u
 /* Tempo: the clocks Time Lock follows. */
 #define CLOCK_INPUT_NONE      0xffu   /* a CV clock no channel follows */
-#define CLOCKS                (1u + PRESET_CHANNELS) /* MIDI, then each channel's CV input */
-#define MIDI_PPQN             24u
+#define CLOCKS                (1u + PRESET_CHANNELS) /* an unused slot, then each channel's CV input */
 #define CLOCK_HIGH            9830    /* 1.5 V: a CV clock's pulse starts */
 #define CLOCK_LOW             4915    /* 0.75 V: and ends */
 #define CLOCK_RING            128u    /* tick times kept; the period averages up to CLOCK_BEATS of them */
-#define CLOCK_BEATS           4u      /* MIDI ticks arrive up to 1 ms late: four beats average that out */
+#define CLOCK_BEATS           4u      /* the period averages four beats of ticks */
 #define CLOCK_SNAP_FRACTION   5u      /* an interval a fifth off the average starts a new one */
 #define CLOCK_LATE_PERIODS    3u      /* no tick for this many periods: the clock stopped */
 #define CLOCK_PERIOD_MIN_FRAMES 16u   /* a shorter measured period is ticks read together */
-#define CLOCK_FRAME_TICKS_MAX 4u      /* more MIDI ticks in one frame: a backlog, counted as one */
 #define CLOCK_GAP_FRAMES      96000u  /* 2 s without a tick: the next tick measures nothing */
 #define HUNDREDTHS            100u
 #define BPM_HOLD_HUNDREDTHS   8       /* the BPM shown holds while the clock stays this close to it */
@@ -139,7 +137,7 @@ u32 timelock_after(const struct lock_zone *z, u32 frame);
  * its ticks, each tick correcting an eighth of the error. */
 struct clock {
     u64 position;           /* Q32 ticks: the phase-locked position playback follows */
-    u32 seen, age, period_q8, inverse, source, shown10;
+    u32 seen, age, period_q8, inverse, shown10;
     u32 times[CLOCK_RING];
     u8 primed, high, count, next, window, settle, measuring, epoch;
     signed char off;               /* the last interval was long (1), short (-1) or near the period */

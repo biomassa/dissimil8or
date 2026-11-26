@@ -32,7 +32,7 @@
  *   GrainCV<c> : source amount for each grain route
  *   TimeLock<c> : on [tempo speed input ppqn]. on is 1 when on. The rest,
  *     written when any is set: tempo 0 channel 1's (on channel 1, Own), 1 Own,
- *     2 Speed, 3 MIDI clock, 4 CV clock;
+ *     2 Speed, 4 CV clock (3, MIDI clock in earlier releases, reads as Own);
  *     speed in tenths of a percent from 100%; the clock's CV input selector
  *     (-4 none); the clock's pulses a beat (0: 4).
  *   TimeLock<c>Z<z> : beats. The zone's loop length in beats, written when
@@ -273,7 +273,8 @@ static void line(u32 model, const char *s)
         if (!count || number(s, &more) || !e) return;
         if (zone == NO_ZONE) {
             e->time_lock[channel] = n[0] != 0;
-            e->tempo[channel] = (u8)clamp(n[1], 0, TIME_LOCK_TEMPOS - 1);
+            /* 3, MIDI clock in earlier releases, reads as Own. */
+            e->tempo[channel] = n[1] == TIME_LOCK_TEMPO_RETIRED ? TIME_LOCK_TEMPO_OWN : (u8)clamp(n[1], 0, TIME_LOCK_TEMPOS - 1);
             e->tempo_speed[channel] = (s16)clamp(n[2], TIME_LOCK_SPEED_MIN, TIME_LOCK_SPEED_MAX);
             e->tempo_input[channel] = (u8)(clamp(n[3], EQ_CV_SOURCE_OFF, EQ_CV_SOURCE_MAX) - EQ_CV_SOURCE_OFF);
             e->tempo_ppqn[channel] = (u8)clamp(n[4], 0, TIME_LOCK_PPQN_MAX);

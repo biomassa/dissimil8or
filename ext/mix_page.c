@@ -76,7 +76,7 @@ static const struct field delay_fields[] = {
     {"LOW CUT", "Low Cut", LOW_CUT, 0, BUS(delay_low), 0, MIX_FILTER_STEPS - 1, MIX_ROUTE_DELAY_LOW},
     {"HIGH CUT", "High Cut", HIGH_CUT, 0, BUS(delay_high), 0, MIX_FILTER_STEPS - 1, MIX_ROUTE_DELAY_HIGH},
     {"LEVEL", "Level", PERCENT, 0, BUS(delay_level), 0, MIX_PERCENT_MAX, MIX_ROUTE_DELAY_LEVEL},
-    {"TEMPO", "Tempo", BPM, 0, BUS(delay_tempo), 0, MIX_TEMPO_MAX, NO_ROUTE},
+    {"TEMPO", "Tempo", BPM, 0, BUS(delay_tempo), MIX_TEMPO_CHANNEL, MIX_TEMPO_MAX, NO_ROUTE},
 };
 static const struct field master_fields[] = {
     {"RATIO", "Ratio", RATIO, 0, MASTER(ratio), 0, MIX_RATIOS - 1, NO_ROUTE},
@@ -102,6 +102,11 @@ static u32 own_revision;
 static u8 *value_at(const struct field *f, u32 channel)
 {
     return (u8 *)mix_now() + f->offset + (f->per_channel ? channel * f->stride : 0);
+}
+/* A setting's value as it acts: the delay's Tempo reads its old 0 as the default. */
+static u32 value_of(const struct field *f, u32 channel)
+{
+    return f->kind == BPM ? mix_delay_tempo(mix_now()) : *value_at(f, channel);
 }
 static s32 clamp(s32 x, s32 low, s32 high) { return x < low ? low : x > high ? high : x; }
 
@@ -140,8 +145,7 @@ static void format(char *out, const struct field *f, u32 v)
         /* A followed tempo shows what it plays at now. */
         u32 bpm10 = mix_fx_bpm10();
         if (v >= MIX_TEMPO_BPM) sprintf(out, "%d BPM", MIX_BPM_MIN + v - MIX_TEMPO_BPM);
-        else if (!bpm10) sprintf(out, v == MIX_TEMPO_MIDI ? "MIDI --" : "Ch %d --", v);
-        else if (v == MIX_TEMPO_MIDI) sprintf(out, "MIDI %d.%d", bpm10 / 10, bpm10 % 10);
+        else if (!bpm10) sprintf(out, "Ch %d --", v);
         else sprintf(out, "Ch%d %d.%d", v, bpm10 / 10, bpm10 % 10);
         break;
     }
@@ -251,7 +255,7 @@ static void draw_page(const struct page_def *p, u32 channel, u32 cursor, u32 edi
         u32 gray = field_gray(p, i, channel), here = i == selected;
         s32 x = field_x(i), y = field_y(p, i);
         heading(x, y, title_of(f), gray);
-        format(line, f, *value_at(f, channel));
+        format(line, f, value_of(f, channel));
         text(x, y + VALUE_DY, line, here && part == PART_VALUE, gray);
         const struct mix_route *r = route_of(f, channel);
         if (!r) continue;
@@ -266,7 +270,7 @@ static void draw_page(const struct page_def *p, u32 channel, u32 cursor, u32 edi
     s32 y = field_y(p, selected) + (part == PART_VALUE ? VALUE_DY : CV_DY) + POPUP_DY;
     if (y > POPUP_Y_MAX) y = POPUP_Y_MAX;
     if (part == PART_VALUE) {
-        format(line, f, *value_at(f, channel));
+        format(line, f, value_of(f, channel));
         ui_render_parameter_row(UI_PARAMETER_ROW_STYLE, 0, y, line, title_of(f), "", 0, POPUP_BACKGROUND_FROM_STYLE, 0);
     } else panel_cv_popup_at(y, part == PART_AMOUNT, f->name, r->source, r->amount, "");
 }
@@ -302,7 +306,7 @@ static void step_page(const struct page_def *p, u32 channel, u32 cursor, s32 del
     if (part != PART_VALUE) { mix_edit(); r = route_of(f, channel); }
     if (part == PART_SOURCE) { r->source = (signed char)source_step(f, r->source, delta); changed(); }
     else if (part == PART_AMOUNT) { r->amount = (signed char)clamp(panel_step(r->amount, delta, AMOUNT_COARSE, 0), -AMOUNT_MAX, AMOUNT_MAX); changed(); }
-    else set(f, channel, panel_step(*value_at(f, channel), delta, coarse_of(f), 0));
+    else set(f, channel, panel_step((s32)value_of(f, channel), delta, coarse_of(f), 0));
 }
 static s32 linear(s32 low, s32 high, u32 q16) { return low + (s32)((q16 * (u32)(high - low) + 0x8000u) >> 16); }
 static void position_page(const struct page_def *p, u32 channel, u32 cursor, u32 q16)

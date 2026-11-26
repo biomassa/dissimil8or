@@ -4,7 +4,6 @@
  * timeline and fills pitched-up slices. Positions are Q32 sample frames. */
 
 #include "timelock.h"
-#include "mix_fx.h"
 
 struct lock_table timelock_tables[2];
 volatile u32 timelock_live;
@@ -482,14 +481,10 @@ void timelock_frame(s32 *mix, const s32 *steps)
     events = EVENTS_PER_FRAME;
     ++frames_now;
     u32 live_streams = 0;
-    /* The clocks: MIDI Clock bytes counted as they arrive, and each CV clock's rising edges. */
-    struct clock *k = &timelock_clocks[0];
-    u32 midi = patch_midi_clock_ticks, ticks = midi - k->source;
-    clock_frame(k, ticks > CLOCK_FRAME_TICKS_MAX ? 1 : ticks); /* more is a backlog from before the hook ran */
-    k->source = midi;
+    /* The clocks: each CV clock's rising edges. */
     for (u32 n = 1; n < CLOCKS; ++n) {
         if (t->clock_input[n] == CLOCK_INPUT_NONE) continue;
-        k = &timelock_clocks[n];
+        struct clock *k = &timelock_clocks[n];
         s32 v = ((volatile s16 *)EQ_CV_SAMPLES)[t->clock_input[n]];
         u32 rise = !k->high && v > CLOCK_HIGH;
         if (rise) k->high = 1; else if (k->high && v < CLOCK_LOW) k->high = 0;
@@ -565,18 +560,16 @@ static u32 tempo_channel(u32 c) { return time_lock_tempo[c] == TIME_LOCK_TEMPO_C
 static u32 tempo_of(u32 c)
 {
     u32 tempo = time_lock_tempo[tempo_channel(c)];
-    return tempo == TIME_LOCK_TEMPO_CHANNEL_1 ? TIME_LOCK_TEMPO_OWN : tempo;
+    return tempo == TIME_LOCK_TEMPO_CHANNEL_1 || tempo == TIME_LOCK_TEMPO_RETIRED ? TIME_LOCK_TEMPO_OWN : tempo;
 }
 static u32 clock_ppqn(u32 c)
 {
     u32 s = tempo_channel(c);
-    if (tempo_of(c) == TIME_LOCK_TEMPO_MIDI) return MIDI_PPQN;
     return time_lock_ppqn[s] ? time_lock_ppqn[s] : TIME_LOCK_PPQN_DEFAULT;
 }
 static struct clock *clock_of(u32 c)
 {
-    u32 tempo = tempo_of(c);
-    return tempo == TIME_LOCK_TEMPO_MIDI ? &timelock_clocks[0] : tempo == TIME_LOCK_TEMPO_CV ? &timelock_clocks[1 + tempo_channel(c)] : 0;
+    return tempo_of(c) == TIME_LOCK_TEMPO_CV ? &timelock_clocks[1 + tempo_channel(c)] : 0;
 }
 /* Tenths of BPM from a clock's period, held while the clock stays within
  * BPM_HOLD_HUNDREDTHS of the tenth shown. */
@@ -611,12 +604,12 @@ void timelock_tempo(u32 channel, u32 zone, struct timelock_tempo *out)
         out->bpm10 = (u32)((u64)out->own_bpm10 * (u32)(TIME_LOCK_SPEED_UNITY + time_lock_speed[tempo_channel(c)]) / TIME_LOCK_SPEED_UNITY);
 }
 
-/* A beat of a tempo in Q8 output frames, for the mix effects' delay: MIDI
- * clock's (channel PRESET_CHANNELS), or the tempo a channel's Time Lock
- * plays at. 0 when that clock has stopped or the channel has no tempo. */
+/* A beat of a tempo in Q8 output frames, for the mix effects' delay: the
+ * tempo a channel's Time Lock plays at. 0 when that clock has stopped or the
+ * channel has no tempo. */
 u32 timelock_beat_q8(u32 channel)
 {
-    if (channel >= PRESET_CHANNELS) return clock_live(&timelock_clocks[0]) ? timelock_clocks[0].period_q8 * MIDI_PPQN : 0;
+    if (channel >= PRESET_CHANNELS) return 0;
     u32 c = master(channel);
     const struct clock *k = clock_of(c);
     if (k) return clock_live(k) ? k->period_q8 * clock_ppqn(c) : 0;
@@ -700,8 +693,8 @@ static void beats_follow_samples(void)
 void timelock_foreground(void)
 {
     beats_follow_samples();
-    for (u32 n = 0; n < CLOCKS; ++n) {
-        u32 ppqn = !n ? MIDI_PPQN : time_lock_ppqn[n - 1] ? time_lock_ppqn[n - 1] : TIME_LOCK_PPQN_DEFAULT;
+    for (u32 n = 1; n < CLOCKS; ++n) {
+        u32 ppqn = time_lock_ppqn[n - 1] ? time_lock_ppqn[n - 1] : TIME_LOCK_PPQN_DEFAULT;
         u32 window = ppqn * CLOCK_BEATS;
         timelock_clocks[n].window = (u8)(window < CLOCK_RING ? window : CLOCK_RING - 1);
         timelock_clocks[n].settle = (u8)(ppqn < CLOCK_RING ? ppqn : CLOCK_RING - 1);
@@ -718,13 +711,11 @@ void timelock_foreground(void)
     u32 any = 0;
     for (u32 c = 0; c < PRESET_CHANNELS; ++c) {
         if (channel_record(c)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT) continue;
-        /* The clock it follows: MIDI, or the CV clock of the channel whose tempo it takes.
+        /* The clock it follows: the CV clock of the channel whose tempo it takes.
          * Clocks run with Time Lock off too, so channel 1 holds the tempo others follow. */
         u32 tempo = tempo_of(c), from = tempo_channel(c);
         s32 input = eq_cv_input(time_lock_input[from] + EQ_CV_SOURCE_OFF, from);
-        if (tempo == TIME_LOCK_TEMPO_MIDI) { t->clock[c] = 1; any = 1; }
-        if (mix_fx_wants_midi_clock()) any = 1;
-        else if (tempo == TIME_LOCK_TEMPO_CV && input >= 0) { t->clock[c] = (u8)(2 + from); t->clock_input[1 + from] = (u8)input; any = 1; }
+        if (tempo == TIME_LOCK_TEMPO_CV && input >= 0) { t->clock[c] = (u8)(2 + from); t->clock_input[1 + from] = (u8)input; any = 1; }
         if (c == grain_playing_channel()) continue;
         t->pair[c] = c + 1 < PRESET_CHANNELS && channel_record(c + 1)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT;
         if (t->pair[c] && grain_playing_channel() == c + 1) continue;

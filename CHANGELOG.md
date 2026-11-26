@@ -12,6 +12,11 @@ and under **Utilities > About this Module**.
   Tallent. Versions start again at 1.0.0. The About screen reads
   `dissimil8or Rev v1.0.0`, and the patcher saves `dissimil8or-<version>.zip`.
 
+### Fixed
+
+- Time Lock's CV clock didn't run while the delay's Tempo was at its
+  default.
+
 ## 1.2.2 — 2026-10-31
 
 ### Added

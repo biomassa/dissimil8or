@@ -18,10 +18,23 @@ char *ui_format_cv_input_selector(char *dest, const signed short *selector, s32 
 #define BPM_TENTHS          10
 
 enum { FIELD_LOCK, FIELD_TEMPO, FIELD_SPEED, FIELD_INPUT, FIELD_PPQN, FIELD_BEATS, FIELDS };
-static const char *const tempo_names[TIME_LOCK_TEMPOS] = {"Ch 1", "Own", "Speed", "MIDI clock", "CV clock"};
+static const char *const tempo_names[TIME_LOCK_TEMPOS] = {"Ch 1", "Own", "Speed", "Own", "CV clock"};
 /* A channel's own Tempo; channel 1 has no Ch 1 and shows it as Own. */
-static u32 tempo_at(u32 c) { return !c && time_lock_tempo[c] == TIME_LOCK_TEMPO_CHANNEL_1 ? TIME_LOCK_TEMPO_OWN : time_lock_tempo[c]; }
-static u32 tempo_first(u32 c) { return c ? TIME_LOCK_TEMPO_CHANNEL_1 : TIME_LOCK_TEMPO_OWN; }
+static u32 tempo_at(u32 c)
+{
+    u32 tempo = time_lock_tempo[c];
+    return (!c && tempo == TIME_LOCK_TEMPO_CHANNEL_1) || tempo == TIME_LOCK_TEMPO_RETIRED ? TIME_LOCK_TEMPO_OWN : tempo;
+}
+/* The tempos offered, in order; channel 1 starts at Own. */
+static const u8 tempo_choices[] = {TIME_LOCK_TEMPO_CHANNEL_1, TIME_LOCK_TEMPO_OWN, TIME_LOCK_TEMPO_SPEED, TIME_LOCK_TEMPO_CV};
+#define TEMPO_CHOICES (sizeof(tempo_choices) / sizeof(tempo_choices[0]))
+static s32 tempo_first(u32 c) { return c ? 0 : 1; }
+static s32 tempo_index(u32 c)
+{
+    s32 i = 0;
+    while (i < (s32)TEMPO_CHOICES - 1 && tempo_choices[i] != tempo_at(c)) ++i;
+    return i;
+}
 static const u8 ppqn_steps[] = {1, 2, 4, 8, 12, 16, 24, 48, 96};
 #define PPQN_STEPS (sizeof(ppqn_steps) / sizeof(ppqn_steps[0]))
 
@@ -177,7 +190,7 @@ static void step(u32 channel, u32 cursor, s32 delta)
     if (!delta) return;
     switch (f) {
     case FIELD_LOCK: time_lock_channels[c] = delta > 0; break;
-    case FIELD_TEMPO: time_lock_tempo[c] = (u8)clamp((s32)tempo_at(c) + (delta > 0 ? 1 : -1), (s32)tempo_first(c), TIME_LOCK_TEMPOS - 1); break;
+    case FIELD_TEMPO: time_lock_tempo[c] = tempo_choices[clamp(tempo_index(c) + (delta > 0 ? 1 : -1), tempo_first(c), TEMPO_CHOICES - 1)]; break;
     case FIELD_SPEED:
         time_lock_speed[c] = (s16)clamp(panel_step(time_lock_speed[c], delta, SPEED_COARSE, 0), TIME_LOCK_SPEED_MIN, TIME_LOCK_SPEED_MAX);
         break;
@@ -204,7 +217,7 @@ static void position(u32 channel, u32 cursor, u32 q16)
     u32 c = channel, f = field_at(c, cursor);
     switch (f) {
     case FIELD_LOCK: time_lock_channels[c] = q16 >= 0x8000u; break;
-    case FIELD_TEMPO: time_lock_tempo[c] = (u8)linear((s32)tempo_first(c), TIME_LOCK_TEMPOS - 1, q16); break;
+    case FIELD_TEMPO: time_lock_tempo[c] = tempo_choices[linear(tempo_first(c), TEMPO_CHOICES - 1, q16)]; break;
     case FIELD_SPEED: time_lock_speed[c] = (s16)linear(TIME_LOCK_SPEED_MIN, TIME_LOCK_SPEED_MAX, q16); break;
     case FIELD_INPUT: time_lock_input[c] = (u8)linear(0, EQ_CV_SOURCE_MAX - EQ_CV_SOURCE_OFF, q16); break;
     case FIELD_PPQN: time_lock_ppqn[c] = ppqn_steps[linear(0, PPQN_STEPS - 1, q16)]; break;

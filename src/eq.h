@@ -108,7 +108,8 @@ extern s32 eq_steps[2][5][5][4];
  * pulses a beat (0: TIME_LOCK_PPQN_DEFAULT). Per zone, the loop's length in
  * beats (0: guessed). Zero is the default throughout. */
 /* TIME_LOCK_TEMPO_CHANNEL_1: channel 1's tempo, its clock included; on channel 1, Own. */
-enum { TIME_LOCK_TEMPO_CHANNEL_1, TIME_LOCK_TEMPO_OWN, TIME_LOCK_TEMPO_SPEED, TIME_LOCK_TEMPO_MIDI, TIME_LOCK_TEMPO_CV,
+/* TIME_LOCK_TEMPO_RETIRED: MIDI clock in earlier releases; read as Own. */
+enum { TIME_LOCK_TEMPO_CHANNEL_1, TIME_LOCK_TEMPO_OWN, TIME_LOCK_TEMPO_SPEED, TIME_LOCK_TEMPO_RETIRED, TIME_LOCK_TEMPO_CV,
        TIME_LOCK_TEMPOS };
 #define TIME_LOCK_PPQN_DEFAULT 4u
 #define TIME_LOCK_PPQN_MAX 96

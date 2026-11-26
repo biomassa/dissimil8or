@@ -19,11 +19,13 @@
 #define MIX_DECAY_MAX       100u
 #define MIX_BPM_MIN         40u
 #define MIX_BPM_MAX         240u
-/* The delay's Tempo: MIDI clock, a channel's Time Lock tempo, or a BPM. */
-#define MIX_TEMPO_MIDI      0u
+/* The delay's Tempo: a channel's Time Lock tempo, or a BPM. 0 was MIDI
+ * clock in earlier releases and is read as the default, 120 BPM. */
+#define MIX_TEMPO_RETIRED   0u
 #define MIX_TEMPO_CHANNEL   1u   /* 1-8: channels 1-8 */
 #define MIX_TEMPO_BPM       9u   /* and above: MIX_BPM_MIN + (tempo - MIX_TEMPO_BPM) */
 #define MIX_TEMPO_MAX       (MIX_TEMPO_BPM + MIX_BPM_MAX - MIX_BPM_MIN)
+#define MIX_TEMPO_DEFAULT   (MIX_TEMPO_BPM + 120u - MIX_BPM_MIN)
 
 /* A CV route: an input selector (EQ_CV_SOURCE_*) and an amount, -100 to
  * 100. At +100, 5 V moves the setting across its whole range. */
@@ -65,6 +67,11 @@ static inline const struct mix_settings *mix_now(void)
     const struct mix_settings *live = (const struct mix_settings *)patch_live.extension;
     return live->format == MIX_FORMAT ? live : &mix_defaults;
 }
+/* The delay's Tempo in effect. */
+static inline u32 mix_delay_tempo(const struct mix_settings *m)
+{
+    return m->delay_tempo == MIX_TEMPO_RETIRED ? MIX_TEMPO_DEFAULT : m->delay_tempo;
+}
 /* A channel's part, which moves with stock channel copies (records.c). */
 struct mix_channel { struct mix_comp_set comp; u8 reverb_send, delay_send, send_pre; struct mix_route send_route[MIX_SEND_ROUTES]; };
 void mix_channel_get(const struct mix_settings *from, u32 channel, struct mix_channel *out);
@@ -91,7 +98,6 @@ void mix_fx_update(void);
 u32 mix_fx_bpm10(void);
 /* Follows the delay's tempo source, from the foreground. */
 void mix_fx_foreground(void);
-int mix_fx_wants_midi_clock(void);
 void mix_fx_init(void);
 void mix_page_init(void);
 

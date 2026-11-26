@@ -451,8 +451,8 @@ static inline s32 soft_clip(s32 v) /* Q15 in, Q15 out within +-1 */
     return v - (s32)(cube * 4 / ((s64)27 << 30)); /* v - v^3 / 6.75 */
 }
 
-/* The delay's beat in Q8 frames from its Tempo: MIDI clock and channels
- * through Time Lock's clocks, else the set BPM. */
+/* The delay's beat in Q8 frames from its Tempo: a channel through Time
+ * Lock, else the set BPM. */
 static void drives_foreground(void);
 void mix_fx_foreground(void)
 {
@@ -463,9 +463,9 @@ void mix_fx_foreground(void)
         mix_fx_update();
     }
     drives_foreground();
-    u32 tempo = mix_now()->delay_tempo;
+    u32 tempo = mix_delay_tempo(mix_now());
     if (tempo >= MIX_TEMPO_BPM) { beat_q8 = 0; return; }
-    beat_q8 = timelock_beat_q8(tempo == MIX_TEMPO_MIDI ? PRESET_CHANNELS : tempo - MIX_TEMPO_CHANNEL);
+    beat_q8 = timelock_beat_q8(tempo - MIX_TEMPO_CHANNEL);
 }
 /* Drive curves for the Drive settings, built here and used by the
  * interrupt once marked built. */
@@ -488,11 +488,9 @@ u32 mix_fx_reduction_db(u32 compressor)
     return gr > 0 ? (u32)(((s64)gr * 60206 / 10000 + (1 << 23)) >> 24) : 0;
 }
 
-int mix_fx_wants_midi_clock(void) { return mix_now()->delay_tempo == MIX_TEMPO_MIDI; }
-
 static u32 set_bpm(void)
 {
-    u32 tempo = mix_now()->delay_tempo;
+    u32 tempo = mix_delay_tempo(mix_now());
     return tempo >= MIX_TEMPO_BPM ? MIX_BPM_MIN + tempo - MIX_TEMPO_BPM : 0;
 }
 
@@ -726,7 +724,7 @@ void mix_fx_init(void)
     mix_defaults.master = comp_default;
     mix_defaults.reverb_decay = 25; mix_defaults.reverb_damp = 20; mix_defaults.reverb_level = 80;
     mix_defaults.delay_division = 5; mix_defaults.delay_feedback = 45; mix_defaults.delay_low = 3;
-    mix_defaults.delay_high = 2; mix_defaults.delay_level = 80; mix_defaults.delay_tempo = MIX_TEMPO_MIDI;
+    mix_defaults.delay_high = 2; mix_defaults.delay_level = 80; mix_defaults.delay_tempo = MIX_TEMPO_DEFAULT;
     mix_defaults.reverb_algo = 1; mix_defaults.chorus_rate = 40; mix_defaults.chorus_depth = 50;
     for (u32 n = 0; n < MIX_BUS_ROUTES; ++n) mix_defaults.bus_route[n].source = EQ_CV_SOURCE_OFF;
     for (u32 c = 0; c < MIX_CHANNELS; ++c)
