@@ -18,8 +18,8 @@ Patch: fixes. The version is shown in the patcher and under
   channel with Time Lock on.
 - Time Lock plays reversed, keeping its tempo: with stock Reverse on (it
   finds the reversed sound's hits), and with Direction's Reverse CV, Note or
-  Live, where each reversed slice swells into its hit on the beat. Loop
-  Direction and Turn XFade don't apply to Time Lock channels yet.
+  Live, where each reversed slice swells into its hit on the beat, and with
+  Backward and Ping-Pong loops, turning with Turn XFade.
 - Scrub, a page after Direction: a CV input sets the playhead, LoTrim's
   voltage at Sample Start to HiTrm's at Sample End (−5 to +5 V, 0 and +5 V
   to start with; crossed, the scrub turns round), with optional smoothing.

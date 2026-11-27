@@ -173,6 +173,22 @@ static void turn_start(struct voice *v, const struct direction_table *t, u32 c, 
     v->turn_phase = 0;
 }
 
+/* A turn's crossfade this frame: the way the note was going fades out
+ * under the voice. */
+static void turn_mix(struct voice *v, const struct direction_table *t, u32 c, s32 *mix, s64 step, u32 grains)
+{
+    if (!v->turn_step) return;
+    const struct turn_zone *z = &t->zone[c][v->turn_zone];
+    v->turn_phase += v->turn_step;
+    u32 g = fade_in_gain(v->turn_phase), h = (1u << 30) - g;
+    if (!grains) {
+        mix[c] = saturate(((s64)mix[c] * g + (s64)buffer_read(z->pcm[0], z->frames, v->turn_position) * h) >> 30);
+        if (t->pair[c]) mix[c + 1] = saturate(((s64)mix[c + 1] * g + (s64)buffer_read(z->pcm[1], z->frames, v->turn_position) * h) >> 30);
+    }
+    v->turn_position += v->turn_down ? -step : step;
+    if (v->turn_phase >= PHASE_ONE) v->turn_step = 0;
+}
+
 /* A jump round the loop: crossfaded like a turn when the channel has a
  * Turn XFade, else spliced. */
 static void wrap(struct voice *v, const struct direction_table *t, u32 c, s64 next)
@@ -227,26 +243,63 @@ static u32 scrub_frame(u32 c, const struct direction_table *t, u32 triggers)
  * going round the loop itself. Returns whether its loop is taken from the
  * stage. */
 static u32 channel_frame(u32 c, s32 *mix, const s32 *steps, const struct direction_table *t, u32 triggers, u32 looping);
+/* A channel Time Lock plays: Direction decides which way each note goes
+ * (Reverse CV, as a note starts or Live), starts a reversed note at Sample
+ * End, and turns the note where its loop direction says, reflecting the
+ * voice and crossfading (Turn XFade); Time Lock plays each stretch forward
+ * in the plain view or the mirrored one (direction_view: the note's way)
+ * and goes round the loop within it. Returns whether the channel's loop is
+ * taken from the stage. */
 static u32 timelock_channel(u32 c, s32 *mix, const s32 *steps, const struct direction_table *t, u32 triggers, u32 looping)
 {
     struct voice *v = &voices[c];
-    /* Until Time Lock has the zone's hits, Direction plays a reversed note itself. */
-    if (v->reversed && v->state == VOICE_PLAYING && !timelock_mirror_ready(c) && (triggers >> c & 1u))
+    u32 pair = t->pair[c];
+    /* Until Time Lock has the zone's hits, Direction plays a downward note itself. */
+    if (v->down && v->state == VOICE_PLAYING && !timelock_mirror_ready(c) && (triggers >> c & 1u))
         return channel_frame(c, mix, steps, t, triggers, looping);
     if (!(triggers >> c & 1u)) start(v, t, c);
     if (v->state != VOICE_PLAYING) return 0;
-    if (v->reversed && !timelock_mirror_ready(c)) return channel_frame(c, mix, steps, t, triggers | (1u << c), looping);
-    if (t->live[c] && t->input[c] != INPUT_NONE && high[t->input[c]] != v->reversed) v->reversed ^= 1;
+    if (v->down && !timelock_mirror_ready(c)) return channel_frame(c, mix, steps, t, triggers | (1u << c), looping);
+    s64 step = (s64)steps[c] << (32u - AUDIO_STEP_SHIFT), p = playhead_get(c);
+    turn_mix(v, t, c, mix, step, 0);
+    u32 first = voice_frame(VOICE_START, c), end = voice_frame(VOICE_END, c);
+    if (end <= first + 2 * EDGE_FRAMES) return v->down;
     if (v->starting) {
-        u32 first = voice_frame(VOICE_START, c), end = voice_frame(VOICE_END, c);
-        if (end > first + 2 * EDGE_FRAMES) {
-            s64 at = frames_q32(end - EDGE_FRAMES) - ((s64)steps[c] << (32u - AUDIO_STEP_SHIFT));
-            playhead_set(c, at);
-            if (t->pair[c]) playhead_set(c + 1, at);
-            v->starting = 0;
-        }
+        s64 at = frames_q32(end - EDGE_FRAMES) - step;
+        playhead_set(c, at);
+        if (pair) playhead_set(c + 1, at);
+        v->starting = 0;
+        return 1;
     }
-    return v->reversed;
+    if (t->live[c] && t->input[c] != INPUT_NONE && high[t->input[c]] != v->reversed) {
+        turn_start(v, t, c, p + (v->down ? -step : step));
+        v->reversed ^= 1;
+        v->down ^= 1;
+    }
+    /* Turns at the loop's ends, as channel_frame: Ping-Pong both, Backward
+     * the far end of the play-in. Wraps stay with the view's player. */
+    u32 loop = voice_frame(VOICE_LOOP_START, c), turn = loop + voice_frame(VOICE_LOOP_LENGTH, c);
+    if (turn > end) turn = end;
+    u32 loops = looping >> c & 1u && turn > loop + EDGE_FRAMES;
+    u32 pingpong = t->loop[c] == LOOP_DIRECTION_PING_PONG, backward = t->loop[c] == LOOP_DIRECTION_BACKWARD;
+    u32 top = pingpong || (backward && !v->reversed), bottom = pingpong || (backward && v->reversed);
+    s64 low = frames_q32(loop), high_ = frames_q32(turn), next = 0;
+    if (loops && !v->down && top && p < high_ && p + step >= high_) {
+        turn_start(v, t, c, p + step);
+        next = 2 * high_ - (p + step);
+        v->down = 1;
+    } else if (loops && v->down && bottom && p >= low && p - step < low) {
+        turn_start(v, t, c, p - step);
+        next = 2 * low - (p - step);
+        v->down = 0;
+    }
+    if (next) {
+        playhead_set(c, next - step);
+        if (pair) playhead_set(c + 1, next - step);
+    }
+    /* Downward, Time Lock goes round the loop itself; upward toward a turn,
+     * stock must not go round first. */
+    return v->down || (top && t->loop[c] != LOOP_DIRECTION_FORWARD);
 }
 
 /* One channel's frame; returns whether its loop is taken from the stage. */
@@ -284,17 +337,7 @@ static u32 channel_frame(u32 c, s32 *mix, const s32 *steps, const struct directi
         if (pair) mix[c + 1] = spliced(v, 1, mix[c + 1]);
     }
     v->splice = 0;
-    if (v->turn_step) {
-        const struct turn_zone *z = &t->zone[c][v->turn_zone];
-        v->turn_phase += v->turn_step;
-        u32 g = fade_in_gain(v->turn_phase), h = (1u << 30) - g;
-        if (!grains) {
-            mix[c] = saturate(((s64)mix[c] * g + (s64)buffer_read(z->pcm[0], z->frames, v->turn_position) * h) >> 30);
-            if (pair) mix[c + 1] = saturate(((s64)mix[c + 1] * g + (s64)buffer_read(z->pcm[1], z->frames, v->turn_position) * h) >> 30);
-        }
-        v->turn_position += v->turn_down ? -step : step;
-        if (v->turn_phase >= PHASE_ONE) v->turn_step = 0;
-    }
+    turn_mix(v, t, c, mix, step, grains);
     if (v->fade) {
         s64 g = ((s64)--v->fade << 31) / v->fade_frames;
         mix[c] = (s32)(((s64)mix[c] * g) >> 31);
@@ -383,7 +426,7 @@ u32 direction_view(u32 channel)
 {
     const struct direction_table *t = &tables[live];
     const struct voice *v = &voices[channel];
-    return channel < PRESET_CHANNELS && t->timelock[channel] && v->state == VOICE_PLAYING && v->reversed
+    return channel < PRESET_CHANNELS && t->timelock[channel] && v->state == VOICE_PLAYING && v->down
            && timelock_mirror_ready(channel);
 }
 
@@ -428,6 +471,26 @@ static void scrub_notices(void)
     }
 }
 
+/* A channel's zones as its voice reads them, for the turn crossfade: the
+ * buffers as grain mode finds them (grains.c, ranges_build). */
+static void build_zones(struct direction_table *t, u32 c)
+{
+    u32 reversed = channel_record(c)[CHANNEL_REVERSE] ? 2u : 0u;
+    for (u32 z = 0; z < ZONES; ++z) {
+        const u8 *zone = zone_record(c, z), *sample = zone[0] ? ready_sample(c, z) : 0;
+        if (!sample) continue;
+        u32 side = t->pair[c] ? 0 : zone[ZONE_SIDE] & 1u;
+        u32 left = REG32((u32)sample + SAMPLE_BUFFER_0 + (reversed + side) * 4u);
+        u32 right = t->pair[c] ? REG32((u32)sample + SAMPLE_BUFFER_0 + (reversed + 1u) * 4u) : 0;
+        if (!left) continue;
+        struct turn_zone *tz = &t->zone[c][z];
+        tz->pcm[0] = (const s32 *)left + SAMPLE_GUARD_FRAMES;
+        tz->pcm[1] = right ? (const s32 *)right + SAMPLE_GUARD_FRAMES : 0;
+        tz->frames = REG32((u32)sample + SAMPLE_FRAMES);
+        tz->base = (left - 0x80000000u) / 4u * 32u + VOICE_BASE_OFFSET;
+    }
+}
+
 void direction_foreground(void)
 {
     scrub_notices();
@@ -439,17 +502,18 @@ void direction_foreground(void)
         if (channel_record(c)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT) continue;
         s32 input = eq_cv_input(direction_reverse_input[c] + EQ_CV_SOURCE_OFF, c);
         t->input[c] = input < 0 ? INPUT_NONE : (u8)input;
-        if (timelock_wanted(c)) {
-            /* Time Lock plays it; Reverse CV decides each note's way. */
-            if (input < 0) continue;
-            t->timelock[c] = t->on[c] = 1;
-            t->live[c] = direction_reverse_mode[c] == REVERSE_MODE_LIVE;
-            t->pair[c] = c + 1 < PRESET_CHANNELS && channel_record(c + 1)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT;
-            any = 1;
-            continue;
-        }
         t->loop[c] = direction_loop[c] < LOOP_DIRECTIONS ? direction_loop[c] : LOOP_DIRECTION_FORWARD;
         t->fade[c] = (u16)((direction_turn_fade[c] <= TURN_FADE_MS_MAX ? direction_turn_fade[c] : TURN_FADE_MS_MAX) * FRAMES_PER_MS);
+        t->pair[c] = c + 1 < PRESET_CHANNELS && channel_record(c + 1)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT;
+        if (timelock_wanted(c)) {
+            /* Time Lock plays it; Direction turns it (timelock_channel). */
+            if (input < 0 && t->loop[c] == LOOP_DIRECTION_FORWARD) continue;
+            t->timelock[c] = t->on[c] = 1;
+            t->live[c] = input >= 0 && direction_reverse_mode[c] == REVERSE_MODE_LIVE;
+            any = 1;
+            build_zones(t, c);
+            continue;
+        }
         t->live[c] = input >= 0 && direction_reverse_mode[c] == REVERSE_MODE_LIVE;
         s32 scrub = eq_cv_input(direction_scrub_input[c] + EQ_CV_SOURCE_OFF, c);
         u32 smooth = direction_scrub_smooth[c] <= SCRUB_SMOOTH_MS_MAX ? direction_scrub_smooth[c] : SCRUB_SMOOTH_MS_MAX;
@@ -462,23 +526,8 @@ void direction_foreground(void)
         t->scrub_scale[c] = high != low ? (s32)((1 << 30) / (high - low)) : 0;
         if (input < 0 && scrub < 0 && t->loop[c] == LOOP_DIRECTION_FORWARD && !t->fade[c]) continue;
         t->on[c] = 1;
-        t->pair[c] = c + 1 < PRESET_CHANNELS && channel_record(c + 1)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT;
         any = 1;
-        /* The buffers as grain mode finds them (grains.c, ranges_build). */
-        u32 reversed = channel_record(c)[CHANNEL_REVERSE] ? 2u : 0u;
-        for (u32 z = 0; z < ZONES; ++z) {
-            const u8 *zone = zone_record(c, z), *sample = zone[0] ? ready_sample(c, z) : 0;
-            if (!sample) continue;
-            u32 side = t->pair[c] ? 0 : zone[ZONE_SIDE] & 1u;
-            u32 left = REG32((u32)sample + SAMPLE_BUFFER_0 + (reversed + side) * 4u);
-            u32 right = t->pair[c] ? REG32((u32)sample + SAMPLE_BUFFER_0 + (reversed + 1u) * 4u) : 0;
-            if (!left) continue;
-            struct turn_zone *tz = &t->zone[c][z];
-            tz->pcm[0] = (const s32 *)left + SAMPLE_GUARD_FRAMES;
-            tz->pcm[1] = right ? (const s32 *)right + SAMPLE_GUARD_FRAMES : 0;
-            tz->frames = REG32((u32)sample + SAMPLE_FRAMES);
-            tz->base = (left - 0x80000000u) / 4u * 32u + VOICE_BASE_OFFSET;
-        }
+        build_zones(t, c);
     }
     if (memcmp(t, &tables[live], sizeof(*t))) {
         MEMORY_BARRIER();

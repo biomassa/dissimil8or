@@ -5,7 +5,8 @@
  *   and the crossfade at a turn;
  * - Scrub: the CV input that sets the playhead, its smoothing, and the
  *   voltages that land on Sample Start and Sample End.
- * A Scrub channel ignores the Direction page, and Time Lock both: they gray. */
+ * A Scrub channel ignores the Direction page, and Time Lock the Scrub page:
+ * they gray. */
 
 int sprintf(char *buffer, const char *format, ...);
 char *ui_format_cv_input_selector(char *dest, const signed short *selector, s32 channel);
@@ -69,8 +70,8 @@ static void d_value(char *out, u32 c, u32 f)
 static void d_draw(u32 channel, u32 field, u32 editing)
 {
     char line[TEXT_BYTES];
-    /* Time Lock plays Reverse CV itself, not yet the loop's direction. */
-    u32 c = channel, locked = timelock_wanted(c) != 0, scrub = direction_scrub_input[c] != 0 && !locked, gray = locked || scrub;
+    /* With Time Lock on everything here applies; with Scrub, nothing. */
+    u32 c = channel, scrub = direction_scrub_input[c] != 0 && !timelock_wanted(c);
     heading(LEFT_X, ROW_1_Y, "REVERSE CV");
     d_value(line, c, D_REVERSE);
     text(LEFT_X, ROW_1_Y + ROW_DY, line, field == D_REVERSE, scrub);
@@ -78,12 +79,11 @@ static void d_draw(u32 channel, u32 field, u32 editing)
     text(CV_COLUMN_X, ROW_1_Y + ROW_DY, line, field == D_MODE, scrub || !direction_reverse_input[c]);
     heading(LEFT_X, ROW_2_Y, "LOOP DIRECTION");
     d_value(line, c, D_LOOP);
-    text(LEFT_X, ROW_2_Y + ROW_DY, line, field == D_LOOP, gray);
+    text(LEFT_X, ROW_2_Y + ROW_DY, line, field == D_LOOP, scrub);
     heading(LEFT_X, ROW_3_Y, "TURN XFADE");
     d_value(line, c, D_XFADE);
-    text(LEFT_X, ROW_3_Y + ROW_DY, line, field == D_XFADE, gray);
-    if (locked) text(LEFT_X, NOTE_Y, "Loop off: TL on", 0, 1);
-    else if (scrub) text(LEFT_X, NOTE_Y, "Off: Scrub on", 0, 1);
+    text(LEFT_X, ROW_3_Y + ROW_DY, line, field == D_XFADE, scrub);
+    if (scrub) text(LEFT_X, NOTE_Y, "Off: Scrub on", 0, 1);
     if (editing && field < D_FIELDS) { d_value(line, c, field); popup(d_rows[field], line, d_titles[field]); }
 }
 
