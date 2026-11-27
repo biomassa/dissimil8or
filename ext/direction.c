@@ -26,6 +26,9 @@
  * splices: the step it makes in the output is carried as an offset that
  * decays, as stock's own loop splice.
  *
+ * Scrub (scrub_frame) sets the playhead from a CV instead, and the rest
+ * does not apply to its channel.
+ *
  * Channels with Time Lock on are left alone. The hook runs after Time Lock
  * and grain mode, which read where the voice read this frame. */
 
@@ -64,6 +67,8 @@ struct direction_table {
     u8 on[PRESET_CHANNELS], pair[PRESET_CHANNELS], input[PRESET_CHANNELS], loop[PRESET_CHANNELS];
     u16 fade[PRESET_CHANNELS];      /* a turn's crossfade, frames; 0: none */
     u8 live[PRESET_CHANNELS];       /* Reverse CV acts throughout the note */
+    u8 scrub[PRESET_CHANNELS];      /* the Scrub CV input, or INPUT_NONE */
+    u32 smooth[PRESET_CHANNELS];    /* Q16: the Scrub position's share of the way to the CV a frame */
     struct turn_zone zone[PRESET_CHANNELS][ZONES];
 };
 static struct direction_table tables[2];
@@ -80,6 +85,8 @@ struct voice {
     u32 turn_phase, turn_step;        /* Q16 through a turn's crossfade; a zero step: none */
     u8 turn_zone, turn_down;          /* its zone, and the way the note was going */
     s64 turn_position;                /* Q32: where that way reads now */
+    s64 scrub_position;               /* Q32: where Scrub sends the voice, smoothed */
+    u8 scrub_ready;                   /* scrub_position holds a place */
 };
 static struct voice voices[PRESET_CHANNELS];
 static u8 high[EQ_CV_INPUTS];
@@ -170,6 +177,43 @@ static void wrap(struct voice *v, const struct direction_table *t, u32 c, s64 ne
 {
     turn_start(v, t, c, next);
     if (!v->turn_step) v->splice = 1;
+}
+
+/* Scrub: the CV sets the playhead, 0 to 5 V across Sample Start to Sample
+ * End (EDGE_FRAMES short of it, so stock never ends the note). The voice is
+ * moved by its step: the stage adds patch_step_override in place of the
+ * pitch's, so stock reads there and picks its anti-aliasing for that speed.
+ * A move too far for a step is a write. Returns whether the channel is
+ * scrubbed this frame (its loop taken from the stage, its step replaced). */
+#define SCRUB_STEP_LIMIT      ((s64)32 << 32) /* frames a frame moved by a step */
+static u32 scrub_frame(u32 c, const struct direction_table *t, u32 triggers)
+{
+    struct voice *v = &voices[c];
+    u32 pair = t->pair[c];
+    if (!(triggers >> c & 1u)) { memset(v, 0, sizeof(*v)); v->state = VOICE_PLAYING; }
+    if (v->state != VOICE_PLAYING) {
+        if (BYTE(VOICE_ENDED + c) == VOICE_ENDED_YES) return 0;
+        memset(v, 0, sizeof(*v));
+        v->state = VOICE_PLAYING;
+    }
+    u32 first = voice_frame(VOICE_START, c), end = voice_frame(VOICE_END, c);
+    if (end <= first + 2 * EDGE_FRAMES) return 0;
+    s32 cv = ((volatile s16 *)EQ_CV_SAMPLES)[t->scrub[c]];
+    if (cv < 0) cv = 0;
+    s64 target = frames_q32(first) + (s64)(((u64)(end - EDGE_FRAMES - first) * (u32)cv) << 17);
+    if (!v->scrub_ready) { v->scrub_position = target; v->scrub_ready = 1; }
+    else v->scrub_position += ((target - v->scrub_position) >> 16) * (s64)t->smooth[c];
+    s64 p = playhead_get(c), move = v->scrub_position - p;
+    s32 step = 0;
+    if (move < SCRUB_STEP_LIMIT && move > -SCRUB_STEP_LIMIT) step = (s32)(move >> (32u - AUDIO_STEP_SHIFT));
+    else {
+        playhead_set(c, v->scrub_position);
+        if (pair) playhead_set(c + 1, v->scrub_position);
+    }
+    patch_step_override[c] = step;
+    patch_step_override_mask[c] = -1;
+    if (pair) { patch_step_override[c + 1] = step; patch_step_override_mask[c + 1] = -1; }
+    return 1;
 }
 
 /* One channel's frame; returns whether its loop is taken from the stage. */
@@ -285,11 +329,16 @@ void direction_frame(s32 *mix, const s32 *steps)
         s32 cv = ((volatile s16 *)EQ_CV_SAMPLES)[n];
         if (cv > REVERSE_HIGH) high[n] = 1; else if (cv < REVERSE_LOW) high[n] = 0;
     }
+    u32 scrubbed = 0;
     for (u32 c = 0; c < PRESET_CHANNELS; ++c) {
         if (!t->on[c]) { voices[c].state = VOICE_IDLE; continue; }
-        if (channel_frame(c, mix, steps, t, triggers, looping)) unloop |= (1u << c) | ((u32)t->pair[c] << (c + 1));
+        u32 lanes = (1u << c) | ((u32)t->pair[c] << (c + 1));
+        if (t->scrub[c] != INPUT_NONE) {
+            if (scrub_frame(c, t, triggers)) { unloop |= lanes; scrubbed |= lanes; }
+        } else if (channel_frame(c, mix, steps, t, triggers, looping)) unloop |= lanes;
     }
     patch_stage_unloop[STAGE_LOOPING] = (u8)unloop;
+    for (u32 l = 0; l < PRESET_CHANNELS; ++l) if (!(scrubbed >> l & 1u)) patch_step_override_mask[l] = 0;
 }
 
 /* Whether channel's voice now plays toward Sample Start, for grain mode. */
@@ -306,6 +355,7 @@ void direction_foreground(void)
     u32 next = live ^ 1u, any = 0;
     struct direction_table *t = &tables[next];
     memset(t, 0, sizeof(*t));
+    memset(t->scrub, INPUT_NONE, sizeof(t->scrub));
     for (u32 c = 0; c < PRESET_CHANNELS; ++c) {
         if (channel_record(c)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT || timelock_wanted(c)) continue;
         s32 input = eq_cv_input(direction_reverse_input[c] + EQ_CV_SOURCE_OFF, c);
@@ -313,7 +363,11 @@ void direction_foreground(void)
         t->loop[c] = direction_loop[c] < LOOP_DIRECTIONS ? direction_loop[c] : LOOP_DIRECTION_FORWARD;
         t->fade[c] = (u16)((direction_turn_fade[c] <= TURN_FADE_MS_MAX ? direction_turn_fade[c] : TURN_FADE_MS_MAX) * FRAMES_PER_MS);
         t->live[c] = input >= 0 && direction_reverse_mode[c] == REVERSE_MODE_LIVE;
-        if (input < 0 && t->loop[c] == LOOP_DIRECTION_FORWARD && !t->fade[c]) continue;
+        s32 scrub = eq_cv_input(direction_scrub_input[c] + EQ_CV_SOURCE_OFF, c);
+        u32 smooth = direction_scrub_smooth[c] <= SCRUB_SMOOTH_MS_MAX ? direction_scrub_smooth[c] : SCRUB_SMOOTH_MS_MAX;
+        t->scrub[c] = scrub < 0 ? INPUT_NONE : (u8)scrub;
+        t->smooth[c] = smooth ? (1u << 16) / (smooth * FRAMES_PER_MS) : 1u << 16;
+        if (input < 0 && scrub < 0 && t->loop[c] == LOOP_DIRECTION_FORWARD && !t->fade[c]) continue;
         t->on[c] = 1;
         t->pair[c] = c + 1 < PRESET_CHANNELS && channel_record(c + 1)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT;
         any = 1;
@@ -341,7 +395,11 @@ void direction_foreground(void)
         active = any;
         audio_hook_update();
         /* With the hook gone nothing clears the stage's loops: give them back. */
-        if (!any) { MEMORY_BARRIER(); patch_stage_unloop[STAGE_LOOPING] = 0; }
+        if (!any) {
+            MEMORY_BARRIER();
+            patch_stage_unloop[STAGE_LOOPING] = 0;
+            for (u32 l = 0; l < PRESET_CHANNELS; ++l) patch_step_override_mask[l] = 0;
+        }
     }
 }
 

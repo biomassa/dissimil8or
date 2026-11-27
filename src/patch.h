@@ -93,6 +93,11 @@ extern s32 patch_grain_steps[AUDIO_CHANNELS], patch_grain_mix[AUDIO_CHANNELS];
 #define STAGE_LOOPING             1u
 #define STAGE_BYTES               8u
 extern u8 patch_stage_bits[STAGE_BYTES], patch_stage_unloop[STAGE_BYTES];
+/* A channel's pitch step this frame, replaced: where patch_step_override_mask
+ * is all ones, the stage adds patch_step_override (Q25) in place of the
+ * step pitch gave (ext/direction.c, Scrub). patch_grain_steps keeps the
+ * pitch's. */
+extern s32 patch_step_override_mask[AUDIO_CHANNELS], patch_step_override[AUDIO_CHANNELS];
 /* Grain settings, one set per channel: the fields in wire order, and a CV
  * route for eight of them. They belong to the preset (preset_extras.c) and
  * live in the overlay, so presets keep them even when the extension is not

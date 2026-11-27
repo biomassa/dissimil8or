@@ -41,6 +41,9 @@
  *     selector (-4 none), the loop's direction: 0 forward, 1 backward,
  *     2 ping-pong, the turn crossfade in ms, and the Reverse CV mode: 0 at
  *     note start, 1 live (absent: 0). Written when any is set.
+ *   Scrub<c> : source smooth. The CV input selector that sets the
+ *     playhead, 0 to 5 V across Sample Start to Sample End (-4 none), and
+ *     smoothing added to stock's in ms. Written when either is set.
  *   MixFX<n> : sixteen bytes (0-255) of the extension's settings, n from 1:
  *     bytes 16(n-1) on. Written when any is not 0. ext/mix_fx.h defines them.
  * Format 1 grain lines, read into all eight channels:
@@ -79,6 +82,7 @@
 #define TIME_LOCK_ZONE_NUMBERS    1u        /* beats */
 #define DIRECTION_NUMBERS         4u        /* reverse loop fade mode */
 #define DIRECTION_NUMBERS_MIN     2u        /* fade and mode may be absent */
+#define SCRUB_NUMBERS             2u        /* source smooth */
 
 u32 extras_parse_file_stock(u32 model, void *file);
 u32 extras_parse_field_stock(u32 *state, const char *line);
@@ -287,6 +291,19 @@ static void line(u32 model, const char *s)
         } else e->beats[channel][zone] = (u8)clamp(n[0], 0, TIME_LOCK_BEATS_MAX);
         return;
     }
+    if (!strncasecmp(s, "Scrub", 5)) {
+        s += 5;
+        u32 channel = (u32)(*s++ - '1');
+        s32 n[SCRUB_NUMBERS], more;
+        u32 count = 0;
+        if (channel >= CHANNELS) return;
+        for (const char *next; count < SCRUB_NUMBERS && (next = number(s, &n[count])); s = next) ++count;
+        struct extras *e = destination(model);
+        if (count != SCRUB_NUMBERS || number(s, &more) || !e) return;
+        e->scrub_input[channel] = (u8)(clamp(n[0], EQ_CV_SOURCE_OFF, EQ_CV_SOURCE_MAX) - EQ_CV_SOURCE_OFF);
+        e->scrub_smooth[channel] = (u8)clamp(n[1], 0, SCRUB_SMOOTH_MS_MAX);
+        return;
+    }
     if (!strncasecmp(s, "Direction", 9)) {
         s += 9;
         u32 channel = (u32)(*s++ - '1');
@@ -475,6 +492,13 @@ static void append(const char *path, const struct extras *e)
             n[3] = e->reverse_mode[ch];
             sprintf(key, "Direction%d", ch + 1);
             write_line(&file, key, n, DIRECTION_NUMBERS, NO_DECIMALS);
+        }
+        for (u32 ch = 0; ch < CHANNELS; ++ch) {
+            char key[KEY_BYTES];
+            if (!e->scrub_input[ch] && !e->scrub_smooth[ch]) continue;
+            n[0] = e->scrub_input[ch] + EQ_CV_SOURCE_OFF; n[1] = e->scrub_smooth[ch];
+            sprintf(key, "Scrub%d", ch + 1);
+            write_line(&file, key, n, SCRUB_NUMBERS, NO_DECIMALS);
         }
         for (u32 chunk = 0; chunk < EXTRAS_EXTENSION_BYTES / EXTRAS_EXTENSION_LINE; ++chunk) {
             char key[KEY_BYTES];

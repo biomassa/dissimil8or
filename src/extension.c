@@ -12,6 +12,8 @@ void (*volatile patch_grain_hook)(s32 *mix, const s32 *steps);
 s32 patch_grain_steps[AUDIO_CHANNELS], patch_grain_mix[AUDIO_CHANNELS];
 u8 patch_stage_bits[STAGE_BYTES] __attribute__((aligned(8)));
 u8 patch_stage_unloop[STAGE_BYTES] __attribute__((aligned(8)));
+s32 patch_step_override_mask[AUDIO_CHANNELS] __attribute__((aligned(16)));
+s32 patch_step_override[AUDIO_CHANNELS] __attribute__((aligned(16)));
 const struct panel_page *volatile patch_panel_page;
 const struct panel_page *volatile patch_envelope_page;
 const struct panel_page *volatile patch_pitch_page;
