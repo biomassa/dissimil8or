@@ -73,7 +73,6 @@
 #define ZONE_SELECTOR_BASE     0x9ffff580u /* ENGINE_CHANNEL_ZONE_SELECTOR_BASE */
 #define ZONE_SELECTOR_STRIDE   4u
 #define ZONE_SELECTOR_MASK     7u
-#define CHANNEL_REVERSE        0x265u
 #define SAMPLE_BUFFER_REVERSE  2u          /* buffers 2 and 3 are 0 and 1 reversed */
 
 #define SLIDE_WHOLE            1000        /* Slide's top: the zone's length */

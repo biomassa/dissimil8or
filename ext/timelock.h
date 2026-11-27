@@ -42,7 +42,6 @@
 #define ZONE_SELECTOR_BASE    0x9ffff580u /* ENGINE_CHANNEL_ZONE_SELECTOR_BASE */
 #define ZONE_SELECTOR_STRIDE  4u
 #define ZONE_SELECTOR_MASK    7u
-#define CHANNEL_REVERSE       0x265u
 #define CHANNEL_LOOP_OFF      0u
 /* Tempo: the clocks Time Lock follows. */
 #define CLOCK_INPUT_NONE      0xffu   /* a CV clock no channel follows */

@@ -57,6 +57,8 @@ typedef signed long long s64;
 #define SAMPLE_LOAD_READY         2u
 #define SAMPLE_BUFFER_0           0xc4u
 #define SAMPLE_BUFFER_1           0xc8u /* buffers 2 and 3 follow: 0 and 1 reversed */
+#define SAMPLE_BUFFER_REVERSED    2u    /* the first reversed buffer: stock Reverse's copy */
+#define CHANNEL_REVERSE           0x265u /* stock Reverse, in the channel record */
 #define SAMPLE_GUARD_FRAMES       128u
 /* The pool of sample objects; a free slot's name is empty. */
 #define SAMPLE_POOL_FIRST_OBJECT  (0x800dee00u + 0xd8u)
@@ -144,7 +146,7 @@ u32 hits_take(u32 *out, u32 room, u32 *analysed);
 /* slice_maps.c: each played sample's hits, found in the foreground; a
  * sample's positions once they are ready, else null. */
 void slice_maps_foreground(void);
-const u32 *slice_map_find(const u8 *sample, u32 *count, u32 *analysed);
+const u32 *slice_map_find(const u8 *sample, u32 buffer, u32 *count, u32 *analysed);
 /* timelock.c: Time Lock playback, from the audio hook. */
 void timelock_frame(s32 *mix, const s32 *steps);
 void timelock_foreground(void);

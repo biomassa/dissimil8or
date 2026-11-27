@@ -16,6 +16,8 @@ Patch: fixes. The version is shown in the patcher and under
   everything, loops included; a released gated loop plays out the way it
   was going. Grain mode follows the note's direction. It does nothing on a
   channel with Time Lock on.
+- Time Lock works with stock Reverse on: it finds the reversed sound's hits
+  and locks them to the tempo. Before, it switched itself off there.
 - Scrub, on the Direction page: a CV input sets the playhead, 0 V at Sample
   Start to 5 V at Sample End, with optional smoothing.
 - Presets: `ExtrasFormat 4` adds `Direction<c>` and `Scrub<c>` lines. Earlier releases

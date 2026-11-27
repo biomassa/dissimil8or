@@ -42,7 +42,6 @@
 #define VOICE_FRACTION_SHIFT  5u
 #define VOICE_ENDED           0x9ffff8e8u /* a byte a channel: 0xff once past its end */
 #define VOICE_ENDED_YES       0xffu
-#define CHANNEL_REVERSE       0x265u      /* stock Reverse, in the channel record */
 #define REVERSE_HIGH          9830        /* 1.5 V: a note starts reversed */
 #define REVERSE_LOW           4915        /* 0.75 V: until it falls below */
 #define EDGE_FRAMES           4u          /* a reversed note starts this far inside Sample End */

@@ -1,6 +1,8 @@
 #include "ext.h"
 
-/* Time Lock's slice maps: each played sample's hits, kept while a zone uses it. */
+/* Time Lock's slice maps: each played sample's hits, kept while a zone uses
+ * it, one map for each buffer pair a voice plays: the sample's own, or with
+ * stock Reverse on its reversed copy (SAMPLE_BUFFER_REVERSED). */
 
 #define SLICE_MAPS            (PRESET_CHANNELS * ZONES)
 #define SLICE_MAP_POSITIONS   512u       /* about 25 s of a busy loop; past that, one slice */
@@ -15,7 +17,7 @@ struct slice_map {
     const u8 *sample;
     const s32 *frame0;
     u32 frames, analysed, count;
-    u8 state, used;
+    u8 state, used, buffer;     /* buffer: the pair's first, 0 or SAMPLE_BUFFER_REVERSED */
 };
 
 struct slice_map slice_maps[SLICE_MAPS];
@@ -29,19 +31,19 @@ static const s32 *first_frame(const u8 *sample, u32 buffer)
     return address ? (const s32 *)address + SAMPLE_GUARD_FRAMES : 0;
 }
 
-static void claim(const u8 *sample)
+static void claim(const u8 *sample, u32 buffer)
 {
-    const s32 *frame0 = first_frame(sample, 0);
+    const s32 *frame0 = first_frame(sample, buffer);
     u32 frames = REG32((u32)sample + SAMPLE_FRAMES), free = SLICE_MAPS;
     if (!frame0) return;
     for (u32 m = 0; m < SLICE_MAPS; ++m) {
         struct slice_map *map = &slice_maps[m];
         if (map->state == MAP_FREE) { if (free == SLICE_MAPS) free = m; continue; }
-        if (map->sample == sample && map->frame0 == frame0 && map->frames == frames) { map->used = 1; return; }
+        if (map->sample == sample && map->buffer == buffer && map->frame0 == frame0 && map->frames == frames) { map->used = 1; return; }
     }
     if (free == SLICE_MAPS) return;
     struct slice_map *map = &slice_maps[free];
-    map->sample = sample; map->frame0 = frame0; map->frames = frames;
+    map->sample = sample; map->frame0 = frame0; map->frames = frames; map->buffer = (u8)buffer;
     map->analysed = map->count = 0;
     map->used = 1;
     MEMORY_BARRIER();
@@ -51,7 +53,7 @@ static void claim(const u8 *sample)
 static void start(u32 m)
 {
     const struct slice_map *map = &slice_maps[m];
-    const s32 *right = REG32((u32)map->sample + SAMPLE_CHANNELS) == SAMPLE_STEREO ? first_frame(map->sample, 1) : 0;
+    const s32 *right = REG32((u32)map->sample + SAMPLE_CHANNELS) == SAMPLE_STEREO ? first_frame(map->sample, map->buffer + 1u) : 0;
     hits_begin(map->frame0, right, map->frames, REG32((u32)map->sample + SAMPLE_RATE));
     analysing = (s32)m;
 }
@@ -80,7 +82,8 @@ void slice_maps_foreground(void)
     for (u32 c = 0; c < PRESET_CHANNELS; ++c)
         for (u32 z = 0; z < ZONES; ++z) {
             const u8 *sample = zone_record(c, z)[0] ? ready_sample(c, z) : 0;
-            if (sample && timelock_wanted(c)) claim(sample); /* the channels with Time Lock on */
+            /* the channels with Time Lock on, in the buffers their voices read */
+            if (sample && timelock_wanted(c)) claim(sample, channel_record(c)[CHANNEL_REVERSE] ? SAMPLE_BUFFER_REVERSED : 0);
         }
     for (u32 m = 0; m < SLICE_MAPS; ++m) {
         struct slice_map *map = &slice_maps[m];
@@ -102,11 +105,11 @@ void slice_maps_foreground(void)
     if (done) finish((u32)analysing);
 }
 
-const u32 *slice_map_find(const u8 *sample, u32 *count, u32 *analysed)
+const u32 *slice_map_find(const u8 *sample, u32 buffer, u32 *count, u32 *analysed)
 {
     for (u32 m = 0; m < SLICE_MAPS; ++m) {
         const struct slice_map *map = &slice_maps[m];
-        if (map->state != MAP_READY || map->sample != sample) continue;
+        if (map->state != MAP_READY || map->sample != sample || map->buffer != buffer) continue;
         *count = map->count; *analysed = map->analysed;
         return slice_map_positions[m];
     }

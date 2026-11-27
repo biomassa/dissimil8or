@@ -625,13 +625,14 @@ static void zone_build(struct lock_zone *out, u32 channel, u32 zone, u32 pair)
     memset(out, 0, sizeof(*out));
     const u8 *record = channel_record(channel), *z = zone_record(channel, zone);
     const u8 *sample = z[0] ? ready_sample(channel, zone) : 0;
-    if (!sample || record[CHANNEL_REVERSE]) return;
-    u32 count, analysed;
-    const u32 *positions = slice_map_find(sample, &count, &analysed);
+    if (!sample) return;
+    /* With stock Reverse on the voice plays the reversed copy: lock to its hits. */
+    u32 buffer = record[CHANNEL_REVERSE] ? SAMPLE_BUFFER_REVERSED : 0, count, analysed;
+    const u32 *positions = slice_map_find(sample, buffer, &count, &analysed);
     if (!positions || !count) return;
     u32 side = pair ? 0 : z[ZONE_SIDE] & 1u;
-    u32 left = REG32((u32)sample + SAMPLE_BUFFER_0 + side * 4u);
-    u32 right = pair ? REG32((u32)sample + SAMPLE_BUFFER_0 + 4u) : 0;
+    u32 left = REG32((u32)sample + SAMPLE_BUFFER_0 + (buffer + side) * 4u);
+    u32 right = pair ? REG32((u32)sample + SAMPLE_BUFFER_0 + (buffer + 1u) * 4u) : 0;
     u32 frames = REG32((u32)sample + SAMPLE_FRAMES), rate = REG32((u32)sample + SAMPLE_RATE);
     u32 start = get_u32(z + ZONE_SAMPLE_START), end = get_u32(z + ZONE_SAMPLE_END);
     if (end > frames) end = frames;
