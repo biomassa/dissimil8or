@@ -77,6 +77,7 @@ static float sample_at(const struct lock_zone *z, u32 pair, s64 at, s64 lap)
     if (real < 0) return 0.0f;
     u32 f = (u32)(real >> 32);
     if (f < z->first || f >= z->end) return 0.0f;
+    if (z->mirror) f = z->mirror - f; /* the buffer's frame */
     float v = (float)z->pcm[0][f];
     if (pair && z->pcm[1]) v += (float)z->pcm[1][f];
     return v;
@@ -92,7 +93,7 @@ static s64 rise_before(const struct lock *l, const struct lock_zone *z, s64 at)
 {
     s64 found = 0;
     for (u32 i = l->cursor; i < z->count && i < l->b_index; ++i) {
-        u32 frame = z->positions[i] & ~HIT_FLAG;
+        u32 frame = slice_position(z, i) & ~HIT_FLAG;
         if (frame >= z->turn || ((s64)frame << 32) + l->a_lap >= at) break;
         found = ((s64)frame << 32) + l->a_lap;
     }
@@ -133,6 +134,10 @@ static void plan_fill(struct lock *l, const struct lock *s, const struct lock_zo
         if (guard > lo) lo = guard < now ? guard : now;
     }
     s64 hi = s->b - (s64)reads * per;
+    if (z->mirror) { /* as the interrupt's: clear of the slice's end, the last piece into it */
+        if (last) lo = hi;
+        else if ((hi -= (s64)PROTECT_FRAMES * base) < lo) hi = lo;
+    }
     /* Starts on the read's grid: nominal + k per. */
     s64 kmin = -(s64)REACH_FRAMES, kmax = REACH_FRAMES;
     if (nominal + kmin * per < lo) kmin = (lo - nominal + per - 1) / per;
@@ -188,7 +193,7 @@ void joins_plan(u32 channel, const struct lock_table *t)
     struct lock s;
     memcpy(&s, l, sizeof(s));
     if (l->serial != serial || !s.engaged) return; /* an event came while copying */
-    const struct lock_zone *z = &t->zone[channel][s.zone];
+    const struct lock_zone *z = &t->zone[channel][s.zone][s.view < VIEWS ? s.view : VIEW_PLAIN];
     s32 step = patch_grain_steps[channel];
     if (!z->count || step <= 0 || !z->base) return;
     s64 per = (s64)step << (32u - AUDIO_STEP_SHIFT), base = (s64)z->base << (32u - AUDIO_STEP_SHIFT);

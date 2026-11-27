@@ -360,7 +360,7 @@ Hold the encoder down and let it go for Forward.</dd></div>
 <p>A reversed note mirrors everything: it plays in from Sample End to the loop’s start, and the loop runs the other way to the setting (Forward goes round downward, Backward upward). When a gated loop is let go, the note carries on the way it was going: upward it plays out to Sample End, downward to Sample Start, where it fades out over 2&nbsp;ms.</p>
 <p>With the channel’s <b>Reverse</b> on, Rossum plays a reversed copy of the sample, with Sample Start, Sample End and the loop measured from the end of the file. Reverse CV plays that note the other way round: the same part of the sample, forward. On a trimmed zone this is a different part from the one the note plays with Reverse off.</p>
 <p>Grain mode follows: its grains play the way the note plays.</p>
-<p class="note"><b>Note</b> Direction does nothing on a channel with Time Lock on or Scrub set, and the page is gray there.</p>
+<p class="note"><b>Note</b> On a channel with Scrub set, Direction does nothing and the page is gray. With Time Lock on, only Reverse CV and its mode apply.</p>
 <h4 id="scrub-page">Scrub Page</h4>
 <p>Press <kbd>Mutate</kbd> again on the Direction page for the Scrub page. With Scrub CV set, a CV sets where the channel plays instead of pitch and the loop.</p>
 <dl>
@@ -426,7 +426,7 @@ To make a channel follow channel 1 again, highlight Tempo, hold the encoder down
 <li>When it has less (pitched up, or played slower), the end of each hit is stretched to fill the gap to the next one.</li>
 </ul>
 <p>Sample Start and End, loops and the envelope work as usual. A stereo pair locks together.</p>
-<p>Time Lock also works with the channel’s <b>Reverse</b> on: it finds the hits of the reversed sound and locks those to the tempo.</p>
+<p>Time Lock also plays reversed: with the channel’s <b>Reverse</b> on, and with Reverse CV on the Direction page, in Note or Live mode. The loop plays backward but keeps its tempo, each reversed slice swelling into its hit on the beat. Until Time Lock has found the sample’s hits, a note Reverse CV reverses plays reversed without the lock. Loop Direction and Turn XFade don’t apply to Time Lock channels yet.</p>
 <p class="note"><b>Note</b> Time Lock is made for rhythmic material: drum loops, breaks, percussion. On long sustained sounds you’ll hear the joins. Far from the original pitch or tempo it turns into an effect: grainy and buzzy a couple of octaves up, thuds and clicks a few octaves down. The timing always holds. Time Lock doesn’t apply to a channel in Grain Mode or one playing in Reverse.</p>
 <p class="note tip"><b>A tip</b> Put a break on a channel, enable Time Lock, set channel 1’s Tempo to CV clock with your sequencer’s clock patched in, and play the break from the keyboard: each key plays it at its own pitch, all in time with your sequencer.</p>
 

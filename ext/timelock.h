@@ -80,9 +80,24 @@ struct lock_zone {
     u32 inverse;            /* 2^56 / base: output frames from sample frames, and step / base */
     u16 loop_index;         /* the first position at or past the loop's start */
     s64 tick;               /* Q32 sample frames a clock tick moves the timeline; 0 without a clock */
+    /* A mirrored view (Direction, a reversed note): frame x of the buffer is
+     * u = mirror - x here, so the engine still plays forward. first, end,
+     * loop and turn are u; positions stay the buffer's, read in reverse
+     * through slice_position. 0: the plain view, u = x. */
+    u32 mirror;
 };
+/* The zone's i-th position as the view orders it, flag kept. */
+static inline u32 slice_position(const struct lock_zone *z, u32 i)
+{
+    if (!z->mirror) return z->positions[i];
+    u32 p = z->positions[z->count - 1u - i], x = p & ~HIT_FLAG;
+    return (x < z->mirror ? z->mirror - x : 0u) | (p & HIT_FLAG); /* frames past the mirror: before the zone */
+}
+/* The buffer frame of a view's Q32 position. */
+static inline s64 view_frame(const struct lock_zone *z, s64 u) { return z->mirror ? ((s64)z->mirror << 32) - u : u; }
+enum { VIEW_PLAIN, VIEW_MIRROR, VIEWS };
 struct lock_table {
-    struct lock_zone zone[PRESET_CHANNELS][ZONES];
+    struct lock_zone zone[PRESET_CHANNELS][ZONES][VIEWS];
     u8 on[PRESET_CHANNELS], pair[PRESET_CHANNELS];
     u8 clock[PRESET_CHANNELS];      /* the timelock_clocks index a channel follows, plus one; 0: none */
     u8 clock_input[CLOCKS];         /* the CV input each CV clock reads, or CLOCK_INPUT_NONE */
@@ -101,6 +116,7 @@ enum { MODE_PLAY_ON, MODE_FILL, MODE_RUNOUT, MODE_WAIT, MODE_END };
 struct lock {
     /* Every frame: one cache line, and the next with a clock. */
     u8 engaged, zone, mode, mixing; /* mixing: a fade, a read fading out, or the run-out */
+    u8 view, pad2[3];               /* the view engaged in (VIEW_*) */
     u8 warmed, waited, anchored, pad; /* the next event's lines preloaded so far; frames the fill join has waited; tick_at holds */
     s32 due;                /* the output frame of the slice's next event (a fill piece, the run-out) */
     s32 o;                  /* output frames since a */

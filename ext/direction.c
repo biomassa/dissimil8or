@@ -67,6 +67,7 @@ struct direction_table {
     u16 fade[PRESET_CHANNELS];      /* a turn's crossfade, frames; 0: none */
     u8 live[PRESET_CHANNELS];       /* Reverse CV acts throughout the note */
     u8 scrub[PRESET_CHANNELS];      /* the Scrub CV input, or INPUT_NONE */
+    u8 timelock[PRESET_CHANNELS];   /* Time Lock plays it: only Reverse CV applies (timelock_channel) */
     u32 smooth[PRESET_CHANNELS];    /* Q16: the Scrub position's share of the way to the CV a frame */
     s32 scrub_low[PRESET_CHANNELS]; /* CV counts that land on Sample Start */
     s32 scrub_scale[PRESET_CHANNELS]; /* Q30 / counts across to Sample End, negative turned round; 0: a step */
@@ -220,6 +221,34 @@ static u32 scrub_frame(u32 c, const struct direction_table *t, u32 triggers)
     return 1;
 }
 
+/* A channel Time Lock plays: Direction only decides which way each note
+ * goes (Reverse CV, as a note starts or Live) and starts a reversed note at
+ * Sample End; Time Lock plays it in its mirrored view, moving the voice and
+ * going round the loop itself. Returns whether its loop is taken from the
+ * stage. */
+static u32 channel_frame(u32 c, s32 *mix, const s32 *steps, const struct direction_table *t, u32 triggers, u32 looping);
+static u32 timelock_channel(u32 c, s32 *mix, const s32 *steps, const struct direction_table *t, u32 triggers, u32 looping)
+{
+    struct voice *v = &voices[c];
+    /* Until Time Lock has the zone's hits, Direction plays a reversed note itself. */
+    if (v->reversed && v->state == VOICE_PLAYING && !timelock_mirror_ready(c) && (triggers >> c & 1u))
+        return channel_frame(c, mix, steps, t, triggers, looping);
+    if (!(triggers >> c & 1u)) start(v, t, c);
+    if (v->state != VOICE_PLAYING) return 0;
+    if (v->reversed && !timelock_mirror_ready(c)) return channel_frame(c, mix, steps, t, triggers | (1u << c), looping);
+    if (t->live[c] && t->input[c] != INPUT_NONE && high[t->input[c]] != v->reversed) v->reversed ^= 1;
+    if (v->starting) {
+        u32 first = voice_frame(VOICE_START, c), end = voice_frame(VOICE_END, c);
+        if (end > first + 2 * EDGE_FRAMES) {
+            s64 at = frames_q32(end - EDGE_FRAMES) - ((s64)steps[c] << (32u - AUDIO_STEP_SHIFT));
+            playhead_set(c, at);
+            if (t->pair[c]) playhead_set(c + 1, at);
+            v->starting = 0;
+        }
+    }
+    return v->reversed;
+}
+
 /* One channel's frame; returns whether its loop is taken from the stage. */
 static u32 channel_frame(u32 c, s32 *mix, const s32 *steps, const struct direction_table *t, u32 triggers, u32 looping)
 {
@@ -337,7 +366,9 @@ void direction_frame(s32 *mix, const s32 *steps)
     for (u32 c = 0; c < PRESET_CHANNELS; ++c) {
         if (!t->on[c]) { voices[c].state = VOICE_IDLE; continue; }
         u32 lanes = (1u << c) | ((u32)t->pair[c] << (c + 1));
-        if (t->scrub[c] != INPUT_NONE) {
+        if (t->timelock[c]) {
+            if (timelock_channel(c, mix, steps, t, triggers, looping)) unloop |= lanes;
+        } else if (t->scrub[c] != INPUT_NONE) {
             if (scrub_frame(c, t, triggers)) { unloop |= lanes; scrubbed |= lanes; }
         } else if (channel_frame(c, mix, steps, t, triggers, looping)) unloop |= lanes;
     }
@@ -346,6 +377,16 @@ void direction_frame(s32 *mix, const s32 *steps)
 }
 
 /* Whether channel's voice now plays toward Sample Start, for grain mode. */
+/* Time Lock's view for the channel's note (timelock.c): 1 mirrored while it
+ * plays reversed. */
+u32 direction_view(u32 channel)
+{
+    const struct direction_table *t = &tables[live];
+    const struct voice *v = &voices[channel];
+    return channel < PRESET_CHANNELS && t->timelock[channel] && v->state == VOICE_PLAYING && v->reversed
+           && timelock_mirror_ready(channel);
+}
+
 int direction_down(u32 channel)
 {
     const struct direction_table *t = &tables[live];
@@ -395,9 +436,18 @@ void direction_foreground(void)
     memset(t, 0, sizeof(*t));
     memset(t->scrub, INPUT_NONE, sizeof(t->scrub));
     for (u32 c = 0; c < PRESET_CHANNELS; ++c) {
-        if (channel_record(c)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT || timelock_wanted(c)) continue;
+        if (channel_record(c)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT) continue;
         s32 input = eq_cv_input(direction_reverse_input[c] + EQ_CV_SOURCE_OFF, c);
         t->input[c] = input < 0 ? INPUT_NONE : (u8)input;
+        if (timelock_wanted(c)) {
+            /* Time Lock plays it; Reverse CV decides each note's way. */
+            if (input < 0) continue;
+            t->timelock[c] = t->on[c] = 1;
+            t->live[c] = direction_reverse_mode[c] == REVERSE_MODE_LIVE;
+            t->pair[c] = c + 1 < PRESET_CHANNELS && channel_record(c + 1)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT;
+            any = 1;
+            continue;
+        }
         t->loop[c] = direction_loop[c] < LOOP_DIRECTIONS ? direction_loop[c] : LOOP_DIRECTION_FORWARD;
         t->fade[c] = (u16)((direction_turn_fade[c] <= TURN_FADE_MS_MAX ? direction_turn_fade[c] : TURN_FADE_MS_MAX) * FRAMES_PER_MS);
         t->live[c] = input >= 0 && direction_reverse_mode[c] == REVERSE_MODE_LIVE;

@@ -16,8 +16,10 @@ Patch: fixes. The version is shown in the patcher and under
   everything, loops included; a released gated loop plays out the way it
   was going. Grain mode follows the note's direction. It does nothing on a
   channel with Time Lock on.
-- Time Lock works with stock Reverse on: it finds the reversed sound's hits
-  and locks them to the tempo. Before, it switched itself off there.
+- Time Lock plays reversed, keeping its tempo: with stock Reverse on (it
+  finds the reversed sound's hits), and with Direction's Reverse CV, Note or
+  Live, where each reversed slice swells into its hit on the beat. Loop
+  Direction and Turn XFade don't apply to Time Lock channels yet.
 - Scrub, a page after Direction: a CV input sets the playhead, LoTrim's
   voltage at Sample Start to HiTrm's at Sample End (−5 to +5 V, 0 and +5 V
   to start with; crossed, the scrub turns round), with optional smoothing.

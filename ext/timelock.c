@@ -18,17 +18,35 @@ static u32 frame_start; /* cycle count at the frame's start */
 
 /* ---- interrupt ---- */
 
-static inline u64 playhead_get(u32 c)
+/* The channel being played and its view (channel_frame): in a mirrored view
+ * a position is u, the voice's frame mirror - u, and the voice moves the
+ * other way to the engine, so every frame is a write (written). */
+static u32 view_mirror;
+static s64 view_step;               /* Q32: this frame's step */
+static u32 written;
+
+static inline u64 voice_get(u32 c)
 {
     u32 at = PLAYHEAD_VECTOR + c * PLAYHEAD_BYTES;
     return ((u64)REG32(at + 4u) << 32) | REG32(at);
 }
-
-static inline void playhead_set(u32 c, u64 value)
+static inline void voice_set(u32 c, u64 value)
 {
     u32 at = PLAYHEAD_VECTOR + c * PLAYHEAD_BYTES;
     REG32(at) = (u32)value;
     REG32(at + 4u) = (u32)(value >> 32);
+}
+static inline u64 playhead_get(u32 c)
+{
+    u64 x = voice_get(c);
+    return view_mirror ? ((u64)view_mirror << 32) - x : x;
+}
+/* The engine's write: the voice reads `value + step` next frame, in the view. */
+static inline void playhead_set(u32 c, u64 value)
+{
+    written = 1;
+    if (!view_mirror) { voice_set(c, value); return; }
+    voice_set(c, (u64)(((s64)view_mirror << 32) - (s64)value - 2 * view_step));
 }
 
 /* The high word of a signed product: one smmul. */
@@ -88,7 +106,7 @@ u32 timelock_after(const struct lock_zone *z, u32 frame)
     u32 lo = 0, hi = z->count;
     while (lo < hi) {
         u32 mid = (lo + hi) >> 1;
-        if ((z->positions[mid] & ~HIT_FLAG) <= frame) lo = mid + 1; else hi = mid;
+        if ((slice_position(z, mid) & ~HIT_FLAG) <= frame) lo = mid + 1; else hi = mid;
     }
     return lo;
 }
@@ -105,7 +123,7 @@ static void slice_end(struct lock *l, const struct lock_zone *z)
     u32 i = l->cursor;
     for (u32 turns = 0; turns < 2; ++turns) {
         for (; i < z->count; ++i) {
-            u32 p = z->positions[i], frame = p & ~HIT_FLAG;
+            u32 p = slice_position(z, i), frame = p & ~HIT_FLAG;
             if (frame >= z->turn) break;
             if (p & HIT_FLAG) { l->b = frames_q32(frame) + lap; l->b_lap = lap; l->b_index = i; l->b_hit = 1; return; }
         }
@@ -121,13 +139,13 @@ COLD static void slice_start(struct lock *l, const struct lock_zone *z, u32 fram
 {
     u32 floor = frame >= z->loop && looping(z) ? z->loop : z->first, i = timelock_after(z, frame);
     for (u32 k = i; k-- > 0;) {
-        u32 p = z->positions[k];
+        u32 p = slice_position(z, k);
         if ((p & ~HIT_FLAG) < floor) break;
         if (p & HIT_FLAG) { l->a = frames_q32(p & ~HIT_FLAG); l->a_lap = 0; l->cursor = k + 1; return; }
     }
     if (looping(z) && frame >= z->loop)
         for (u32 k = z->count; k-- > z->loop_index;) {
-            u32 p = z->positions[k];
+            u32 p = slice_position(z, k);
             if ((p & ~HIT_FLAG) >= z->turn) continue;
             if (p & HIT_FLAG) { l->a_lap = -round_q32(z); l->a = frames_q32(p & ~HIT_FLAG) + l->a_lap; l->cursor = k + 1; return; }
         }
@@ -139,7 +157,7 @@ static s64 last_rise(const struct lock *l, const struct lock_zone *z, s64 at)
 {
     s64 found = 0;
     for (u32 i = l->cursor; i < z->count && i < l->b_index; ++i) {
-        u32 frame = z->positions[i] & ~HIT_FLAG;
+        u32 frame = slice_position(z, i) & ~HIT_FLAG;
         if (frame >= z->turn || frames_q32(frame) + l->a_lap >= at) break;
         found = frames_q32(frame) + l->a_lap;
     }
@@ -243,11 +261,13 @@ static __attribute__((noinline)) void mix_frame(struct lock *l, s32 *mix, u32 c,
         if (!s->active) continue;
         s->position += (s64)step << STEP_TO_Q32;
         if (looping(z) && s->position >= frames_q32(z->turn)) s->position -= round_q32(z);
-        u32 frame = (u32)(s->position >> 32);
-        if (frame < z->first + READ_MARGIN || frame + READ_MARGIN >= z->end) { s->active = 0; continue; }
+        u32 at = (u32)(s->position >> 32);
+        if (at < z->first + READ_MARGIN || at + READ_MARGIN >= z->end) { s->active = 0; continue; }
         u32 w = fade_out_gain(&s->out);
         if (!fade_done(&s->in)) { w = (u32)(((u64)w * fade_in_gain(&s->in)) >> 30); s->in.phase += s->in.step; }
-        s32 f = (s32)((u32)s->position >> 1);
+        s64 x = view_frame(z, s->position); /* the buffer's frame */
+        u32 frame = (u32)(x >> 32);
+        s32 f = (s32)((u32)x >> 1);
         __builtin_prefetch(z->pcm[0] + frame + CACHE_LINE_BYTES / sizeof(s32));
         left += heard(interpolate(z->pcm[0] + frame, f), w);
         if (pair && z->pcm[1]) {
@@ -336,6 +356,12 @@ COLD static void event(struct lock *l, u32 c, u32 pair, const struct lock_zone *
     u32 law = 0;
     if (l->plan.key == l->serial && l->plan.kind == PLAN_FILL) { to += l->plan.offset; law = l->plan.law; }
     ++l->serial;
+    /* Reversed audio has its hit at the slice's end: pieces keep clear of
+     * it, and the last plays into it, on the boundary. */
+    if (z->mirror) {
+        if (last) lo = hi;
+        else if ((hi -= (s64)PROTECT_FRAMES * ((s64)z->base << STEP_TO_Q32)) < lo) hi = lo;
+    }
     if (to < lo) to = lo;
     if (to > hi) to = hi;
     join(l, c, pair, z, now, to, l->xfade, law, 1);
@@ -355,7 +381,10 @@ static void warm(struct lock *l, const struct lock_zone *z)
         else {
             u32 data = (at - code) / CACHE_LINE_BYTES;
             if (data < sizeof(*l) / CACHE_LINE_BYTES) __builtin_prefetch((const u8 *)l + (data + 1u) * CACHE_LINE_BYTES);
-            else { __builtin_prefetch(z->positions + l->cursor); __builtin_prefetch(z->positions + l->b_index); return; }
+            else {
+                u32 i = z->mirror ? z->count - 1u - l->cursor : l->cursor, j = z->mirror ? z->count - 1u - l->b_index : l->b_index;
+                __builtin_prefetch(z->positions + i); __builtin_prefetch(z->positions + j); return;
+            }
         }
     }
     ++l->warmed;
@@ -440,11 +469,10 @@ static inline void timeline_frame(struct lock *l, const struct lock_zone *z, con
     if (next > l->timeline) l->timeline = next;
 }
 
-static void channel_frame(u32 c, s32 *mix, const s32 *steps, const struct lock_table *t)
+static void channel_play(u32 c, s32 *mix, const s32 *steps, const struct lock_table *t, u32 zone, u32 view)
 {
     struct lock *l = &timelock_locks[c];
-    u32 zone = REG32(ZONE_SELECTOR_BASE + c * ZONE_SELECTOR_STRIDE) & ZONE_SELECTOR_MASK;
-    const struct lock_zone *z = &t->zone[c][zone];
+    const struct lock_zone *z = &t->zone[c][zone][view];
     u32 pair = t->pair[c];
     if (!t->on[c] || !z->count || (s32)REG32(LEVEL_WORD_BASE + c * LEVEL_WORD_STRIDE) < LEVEL_SILENT) {
         if (l->engaged) disengage(l);
@@ -455,8 +483,9 @@ static void channel_frame(u32 c, s32 *mix, const s32 *steps, const struct lock_t
     l->expect += (s64)step << STEP_TO_Q32;
     if (looping(z) && l->expect >= frames_q32(z->turn)) { l->expect -= round_q32(z); l->lap += round_q32(z); } /* the voice comes round */
     s64 off = now - l->expect;
-    if (!l->engaged || l->zone != zone || off > (s64)FOLLOW_Q32 || off < -(s64)FOLLOW_Q32) {
+    if (!l->engaged || l->zone != zone || l->view != view || off > (s64)FOLLOW_Q32 || off < -(s64)FOLLOW_Q32) {
         engage(l, z, zone, now, t->own[c]);
+        l->view = (u8)view;
         return;
     }
     l->expect = now;
@@ -471,6 +500,51 @@ static void channel_frame(u32 c, s32 *mix, const s32 *steps, const struct lock_t
     if (l->mode == MODE_FILL && streams_live >= FILL_STREAMS_MAX && l->waited < FILL_WAIT_MAX) { l->due = l->o + 1; ++l->waited; return; }
     l->waited = 0;
     if (room()) { l->warmed = 0; event(l, c, pair, z, t, now, step); }
+}
+
+/* A mirrored view's frame the engine did not write: the voice moves on
+ * the engine's way (the other way to stock's), round the loop, or at the
+ * zone's end stops past Sample End, where stock ends the note. */
+static void mirror_advance(u32 c, u32 pair, const struct lock_zone *z)
+{
+    s64 next = (s64)playhead_get(c);
+    if (looping(z) && next + view_step >= frames_q32(z->turn)) next -= round_q32(z);
+    else if (!looping(z) && next + view_step >= frames_q32(z->end)) {
+        u64 past = (u64)(((s64)(z->mirror - z->first + 1u) << 32) - view_step); /* Sample End's frame, and one */
+        voice_set(c, past);
+        if (pair) voice_set(c + 1, past);
+        return;
+    }
+    playhead_set(c, (u64)next);
+    if (pair) playhead_set(c + 1, (u64)next);
+}
+
+#define VOICE_ENDED_BYTE      0x9ffff8e8u /* a byte a channel: 0xff once past its end */
+#define VOICE_ENDED_YES       0xffu
+static void channel_frame(u32 c, s32 *mix, const s32 *steps, const struct lock_table *t)
+{
+    u32 zone = REG32(ZONE_SELECTOR_BASE + c * ZONE_SELECTOR_STRIDE) & ZONE_SELECTOR_MASK, view = direction_view(c);
+    const struct lock_zone *z = &t->zone[c][zone][view];
+    view_mirror = z->mirror;
+    view_step = (s64)steps[c] << STEP_TO_Q32;
+    written = 0;
+    channel_play(c, mix, steps, t, zone, view);
+    /* Before the engine engages (a note's silent start) the voice moves too;
+     * once stopped past Sample End it reads audio there, so it is muted. */
+    if (z->mirror && t->on[c]) {
+        if (BYTE(VOICE_ENDED_BYTE + c) == VOICE_ENDED_YES) { mix[c] = 0; if (t->pair[c]) mix[c + 1] = 0; }
+        else if (!written) mirror_advance(c, t->pair[c], z);
+    }
+    view_mirror = 0;
+}
+
+/* Whether the channel's zone has its mirrored view (its hits found), so
+ * Time Lock can play a reversed note there. */
+int timelock_mirror_ready(u32 c)
+{
+    const struct lock_table *t = &timelock_tables[timelock_live];
+    u32 zone = REG32(ZONE_SELECTOR_BASE + c * ZONE_SELECTOR_STRIDE) & ZONE_SELECTOR_MASK;
+    return c < PRESET_CHANNELS && t->on[c] && t->zone[c][zone][VIEW_MIRROR].mirror != 0;
 }
 
 /* The audio interrupt's frame, from grain mode's hook. */
@@ -495,7 +569,7 @@ void timelock_frame(s32 *mix, const s32 *steps)
         if (!t->on[c]) continue;
         const struct lock *l = &timelock_locks[c];
         __builtin_prefetch(l);
-        __builtin_prefetch(&t->zone[c][REG32(ZONE_SELECTOR_BASE + c * ZONE_SELECTOR_STRIDE) & ZONE_SELECTOR_MASK]);
+        __builtin_prefetch(&t->zone[c][REG32(ZONE_SELECTOR_BASE + c * ZONE_SELECTOR_STRIDE) & ZONE_SELECTOR_MASK][direction_view(c)]);
         if (l->mixing) { __builtin_prefetch(&l->streams[0]); live_streams += l->streams[0].active + l->streams[1].active; }
     }
     streams_live = live_streams;
@@ -666,6 +740,20 @@ static void zone_build(struct lock_zone *out, u32 channel, u32 zone, u32 pair)
     out->loop_index = (u16)(out->loop ? timelock_after(out, out->loop - 1u) : 0u);
 }
 
+/* The mirrored view of a zone (a reversed note, Direction): u = first + end
+ * - x, so the zone keeps its numbers and its loop is the same frames read
+ * the other way. */
+static void zone_mirror(struct lock_zone *out, const struct lock_zone *plain)
+{
+    *out = *plain;
+    if (!plain->count) return;
+    u32 k = plain->first + plain->end;
+    out->mirror = k;
+    if (plain->turn < plain->end) { out->loop = k - plain->turn; out->turn = k - plain->loop; }
+    else { out->loop = 0; out->turn = out->end; }
+    out->loop_index = (u16)(out->loop ? timelock_after(out, out->loop - 1u) : 0u);
+}
+
 /* A zone's sample name, hashed (FNV-1a). */
 static u32 name_hash(const u8 *zone)
 {
@@ -721,14 +809,18 @@ void timelock_foreground(void)
         t->pair[c] = c + 1 < PRESET_CHANNELS && channel_record(c + 1)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT;
         if (t->pair[c] && grain_playing_channel() == c + 1) continue;
         for (u32 z = 0; z < ZONES; ++z)
-            if (timelock_wanted(c)) { zone_build(&t->zone[c][z], c, z, t->pair[c]); t->on[c] = 1; any = 1; }
+            if (timelock_wanted(c)) {
+                zone_build(&t->zone[c][z][VIEW_PLAIN], c, z, t->pair[c]);
+                zone_mirror(&t->zone[c][z][VIEW_MIRROR], &t->zone[c][z][VIEW_PLAIN]);
+                t->on[c] = 1; any = 1;
+            }
     }
     /* The slice's own audio against its length follows the pitch: 0 when
      * the voice stands still or runs backwards. */
     for (u32 c = 0; c < PRESET_CHANNELS; ++c) {
         if (!t->on[c]) continue;
         s32 step = patch_grain_steps[c];
-        const struct lock_zone *z = &t->zone[c][REG32(ZONE_SELECTOR_BASE + c * ZONE_SELECTOR_STRIDE) & ZONE_SELECTOR_MASK];
+        const struct lock_zone *z = &t->zone[c][REG32(ZONE_SELECTOR_BASE + c * ZONE_SELECTOR_STRIDE) & ZONE_SELECTOR_MASK][VIEW_PLAIN];
         t->own[c] = step > 0 && z->base ? (u32)(((u64)z->base << 16) / (u32)step) : 0;
     }
     if (memcmp(t, &timelock_tables[timelock_live], sizeof(*t))) {

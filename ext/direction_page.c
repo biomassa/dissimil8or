@@ -69,19 +69,20 @@ static void d_value(char *out, u32 c, u32 f)
 static void d_draw(u32 channel, u32 field, u32 editing)
 {
     char line[TEXT_BYTES];
-    u32 c = channel, locked = timelock_wanted(c) != 0, scrub = direction_scrub_input[c] != 0, gray = locked || scrub;
+    /* Time Lock plays Reverse CV itself, not yet the loop's direction. */
+    u32 c = channel, locked = timelock_wanted(c) != 0, scrub = direction_scrub_input[c] != 0 && !locked, gray = locked || scrub;
     heading(LEFT_X, ROW_1_Y, "REVERSE CV");
     d_value(line, c, D_REVERSE);
-    text(LEFT_X, ROW_1_Y + ROW_DY, line, field == D_REVERSE, gray);
+    text(LEFT_X, ROW_1_Y + ROW_DY, line, field == D_REVERSE, scrub);
     d_value(line, c, D_MODE);
-    text(CV_COLUMN_X, ROW_1_Y + ROW_DY, line, field == D_MODE, gray || !direction_reverse_input[c]);
+    text(CV_COLUMN_X, ROW_1_Y + ROW_DY, line, field == D_MODE, scrub || !direction_reverse_input[c]);
     heading(LEFT_X, ROW_2_Y, "LOOP DIRECTION");
     d_value(line, c, D_LOOP);
     text(LEFT_X, ROW_2_Y + ROW_DY, line, field == D_LOOP, gray);
     heading(LEFT_X, ROW_3_Y, "TURN XFADE");
     d_value(line, c, D_XFADE);
     text(LEFT_X, ROW_3_Y + ROW_DY, line, field == D_XFADE, gray);
-    if (locked) text(LEFT_X, NOTE_Y, "Off: Time Lock on", 0, 1);
+    if (locked) text(LEFT_X, NOTE_Y, "Loop off: TL on", 0, 1);
     else if (scrub) text(LEFT_X, NOTE_Y, "Off: Scrub on", 0, 1);
     if (editing && field < D_FIELDS) { d_value(line, c, field); popup(d_rows[field], line, d_titles[field]); }
 }
