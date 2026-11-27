@@ -119,17 +119,19 @@ enum { TIME_LOCK_TEMPO_CHANNEL_1, TIME_LOCK_TEMPO_OWN, TIME_LOCK_TEMPO_SPEED, TI
 #define TIME_LOCK_BEATS_MAX 128u
 /* Direction, per channel: the Reverse CV input as its selector minus
  * EQ_CV_SOURCE_OFF (0: none), read as a note starts; which way the loop
- * plays; and the crossfade at a turn in ms (0: none). Zero is the default
- * for all three. */
+ * plays; the crossfade at a turn in ms (0: none); and whether Reverse CV
+ * acts only as a note starts (0) or throughout it (1). Zero is the default
+ * for all four. */
 enum { LOOP_DIRECTION_FORWARD, LOOP_DIRECTION_BACKWARD, LOOP_DIRECTION_PING_PONG, LOOP_DIRECTIONS };
 #define TURN_FADE_MS_MAX 100
+enum { REVERSE_MODE_NOTE, REVERSE_MODE_LIVE, REVERSE_MODES };
 #define EXTRAS_EXTENSION_BYTES 256u
 #define EXTRAS_EXTENSION_LINE  16u   /* bytes on a MixFX<n> line */
 struct extras { struct eq_value channels[8], zones[8][8]; struct grain_settings grain[8];
                 struct filter_value filters[8], zone_filters[8][8];
                 u8 time_lock[8];
                 s16 tempo_speed[8]; u8 tempo[8], tempo_input[8], tempo_ppqn[8], beats[8][8];
-                u8 reverse_input[8], loop_direction[8], turn_fade[8];
+                u8 reverse_input[8], loop_direction[8], turn_fade[8], reverse_mode[8];
                 /* The extension's settings (ext/mix_fx.h), kept and saved as
                  * bytes; all zero is the extension's defaults. */
                 u8 extension[EXTRAS_EXTENSION_BYTES]; };
@@ -150,6 +152,7 @@ const struct extras *preset_extras_slot(u32 index);
 #define direction_reverse_input patch_live.reverse_input
 #define direction_loop patch_live.loop_direction
 #define direction_turn_fade patch_live.turn_fade
+#define direction_reverse_mode patch_live.reverse_mode
 void eq_coefficients(const struct eq_value *value, s32 out[5][5]);
 /* A band's gain limit for its shape, and every gain brought inside it. */
 s32 eq_gain_limit(const struct eq_value *value, u32 band);

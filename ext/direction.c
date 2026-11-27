@@ -5,7 +5,8 @@
  * keeps its sample, interpolation, envelope and level.
  *
  * A note reads its channel's Reverse CV as it starts (above 1.5 V, until it
- * falls below 0.75 V): a reversed note plays from Sample End down to Sample
+ * falls below 0.75 V), or in Live mode throughout, turning where it is
+ * whenever the input changes side: a reversed note plays from Sample End down to Sample
  * Start, everything mirrored, in the buffer stock chose, so with stock
  * Reverse on it plays stock's reversed region the other way. The loop plays
  * Forward (as stock), Backward (play in, then go round the loop the other
@@ -62,6 +63,7 @@ struct turn_zone { const s32 *pcm[2]; u32 frames, base; };
 struct direction_table {
     u8 on[PRESET_CHANNELS], pair[PRESET_CHANNELS], input[PRESET_CHANNELS], loop[PRESET_CHANNELS];
     u16 fade[PRESET_CHANNELS];      /* a turn's crossfade, frames; 0: none */
+    u8 live[PRESET_CHANNELS];       /* Reverse CV acts throughout the note */
     struct turn_zone zone[PRESET_CHANNELS][ZONES];
 };
 static struct direction_table tables[2];
@@ -180,11 +182,11 @@ static u32 channel_frame(u32 c, s32 *mix, const s32 *steps, const struct directi
      * between frames (a load, a setting off and on, stock's own changes
      * to the voice), is taken up where it is, playing forward. */
     if (v->state == VOICE_IDLE) {
-        if ((t->loop[c] == LOOP_DIRECTION_FORWARD && !t->fade[c]) || BYTE(VOICE_ENDED + c) == VOICE_ENDED_YES) return 0;
+        if ((t->loop[c] == LOOP_DIRECTION_FORWARD && !t->fade[c] && !t->live[c]) || BYTE(VOICE_ENDED + c) == VOICE_ENDED_YES) return 0;
         memset(v, 0, sizeof(*v));
         v->state = VOICE_PLAYING;
     }
-    if (!v->reversed && t->loop[c] == LOOP_DIRECTION_FORWARD && !t->fade[c]) { v->state = VOICE_IDLE; return 0; }
+    if (!v->reversed && t->loop[c] == LOOP_DIRECTION_FORWARD && !t->fade[c] && !t->live[c]) { v->state = VOICE_IDLE; return 0; }
     if (v->state == VOICE_PARKED) {
         mix[c] = 0;
         if (pair) mix[c + 1] = 0;
@@ -227,6 +229,12 @@ static u32 channel_frame(u32 c, s32 *mix, const s32 *steps, const struct directi
     s64 next;
     if (v->starting) { next = frames_q32(end - EDGE_FRAMES); v->starting = 0; }
     else {
+        /* Live Reverse CV: the note follows the input, turning where it is. */
+        if (t->live[c] && t->input[c] != INPUT_NONE && high[t->input[c]] != v->reversed) {
+            turn_start(v, t, c, p + (v->down ? -step : step));
+            v->reversed ^= 1;
+            v->down ^= 1;
+        }
         s64 velocity = v->down ? -step : step;
         next = p + velocity;
         u32 loops = looping >> c & 1u && turn > loop + EDGE_FRAMES;
@@ -304,6 +312,7 @@ void direction_foreground(void)
         t->input[c] = input < 0 ? INPUT_NONE : (u8)input;
         t->loop[c] = direction_loop[c] < LOOP_DIRECTIONS ? direction_loop[c] : LOOP_DIRECTION_FORWARD;
         t->fade[c] = (u16)((direction_turn_fade[c] <= TURN_FADE_MS_MAX ? direction_turn_fade[c] : TURN_FADE_MS_MAX) * FRAMES_PER_MS);
+        t->live[c] = input >= 0 && direction_reverse_mode[c] == REVERSE_MODE_LIVE;
         if (input < 0 && t->loop[c] == LOOP_DIRECTION_FORWARD && !t->fade[c]) continue;
         t->on[c] = 1;
         t->pair[c] = c + 1 < PRESET_CHANNELS && channel_record(c + 1)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT;

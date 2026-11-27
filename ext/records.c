@@ -16,7 +16,7 @@ struct channel_extras {
     struct eq_value eq;
     struct filter_value filter;
     struct grain_settings grain;
-    u8 time_lock, tempo, tempo_input, tempo_ppqn, reverse_input, loop_direction, turn_fade;
+    u8 time_lock, tempo, tempo_input, tempo_ppqn, reverse_input, loop_direction, turn_fade, reverse_mode;
     s16 tempo_speed;
     struct zone_extras zones[ZONES];
     struct mix_channel mix;
@@ -58,6 +58,7 @@ static void channel_get(const struct extras *e, u32 c, struct channel_extras *ou
     out->reverse_input = e->reverse_input[c];
     out->loop_direction = e->loop_direction[c];
     out->turn_fade = e->turn_fade[c];
+    out->reverse_mode = e->reverse_mode[c];
     for (u32 z = 0; z < ZONES; ++z) zone_get(e, c, z, &out->zones[z]);
 }
 static void zone_put(u32 c, u32 z, const struct zone_extras *in)
@@ -81,6 +82,7 @@ static void channel_put(u32 c, const struct channel_extras *in)
     direction_reverse_input[c] = in->reverse_input;
     direction_loop[c] = in->loop_direction;
     direction_turn_fade[c] = in->turn_fade;
+    direction_reverse_mode[c] = in->reverse_mode;
     for (u32 z = 0; z < ZONES; ++z) zone_put(c, z, &in->zones[z]);
     mix_channel_put(c, &in->mix);
 }

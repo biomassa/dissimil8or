@@ -37,9 +37,10 @@
  *     (-4 none); the clock's pulses a beat (0: 4).
  *   TimeLock<c>Z<z> : beats. The zone's loop length in beats, written when
  *     set (0: guessed).
- *   Direction<c> : reverse loop [fade]. The Reverse CV input selector (-4
- *     none), the loop's direction: 0 forward, 1 backward, 2 ping-pong, and
- *     the turn crossfade in ms (absent: 0). Written when any is set.
+ *   Direction<c> : reverse loop [fade [mode]]. The Reverse CV input
+ *     selector (-4 none), the loop's direction: 0 forward, 1 backward,
+ *     2 ping-pong, the turn crossfade in ms, and the Reverse CV mode: 0 at
+ *     note start, 1 live (absent: 0). Written when any is set.
  *   MixFX<n> : sixteen bytes (0-255) of the extension's settings, n from 1:
  *     bytes 16(n-1) on. Written when any is not 0. ext/mix_fx.h defines them.
  * Format 1 grain lines, read into all eight channels:
@@ -76,8 +77,8 @@
 #define KEY_BYTES                 12u
 #define TIME_LOCK_NUMBERS         5u        /* on tempo speed input ppqn */
 #define TIME_LOCK_ZONE_NUMBERS    1u        /* beats */
-#define DIRECTION_NUMBERS         3u        /* reverse loop fade */
-#define DIRECTION_NUMBERS_MIN     2u        /* fade may be absent */
+#define DIRECTION_NUMBERS         4u        /* reverse loop fade mode */
+#define DIRECTION_NUMBERS_MIN     2u        /* fade and mode may be absent */
 
 u32 extras_parse_file_stock(u32 model, void *file);
 u32 extras_parse_field_stock(u32 *state, const char *line);
@@ -289,7 +290,7 @@ static void line(u32 model, const char *s)
     if (!strncasecmp(s, "Direction", 9)) {
         s += 9;
         u32 channel = (u32)(*s++ - '1');
-        s32 n[DIRECTION_NUMBERS] = {0, 0, 0}, more;
+        s32 n[DIRECTION_NUMBERS] = {0, 0, 0, 0}, more;
         u32 count = 0;
         if (channel >= CHANNELS) return;
         for (const char *next; count < DIRECTION_NUMBERS && (next = number(s, &n[count])); s = next) ++count;
@@ -298,6 +299,7 @@ static void line(u32 model, const char *s)
         e->reverse_input[channel] = (u8)(clamp(n[0], EQ_CV_SOURCE_OFF, EQ_CV_SOURCE_MAX) - EQ_CV_SOURCE_OFF);
         e->loop_direction[channel] = (u8)clamp(n[1], LOOP_DIRECTION_FORWARD, LOOP_DIRECTIONS - 1);
         e->turn_fade[channel] = (u8)clamp(n[2], 0, TURN_FADE_MS_MAX);
+        e->reverse_mode[channel] = (u8)clamp(n[3], REVERSE_MODE_NOTE, REVERSE_MODES - 1);
         return;
     }
     u32 grain = !strncasecmp(s, "Grain", 5), filter = !strncasecmp(s, "FILT", 4);
@@ -468,8 +470,9 @@ static void append(const char *path, const struct extras *e)
         }
         for (u32 ch = 0; ch < CHANNELS; ++ch) {
             char key[KEY_BYTES];
-            if (!e->reverse_input[ch] && !e->loop_direction[ch] && !e->turn_fade[ch]) continue;
+            if (!e->reverse_input[ch] && !e->loop_direction[ch] && !e->turn_fade[ch] && !e->reverse_mode[ch]) continue;
             n[0] = e->reverse_input[ch] + EQ_CV_SOURCE_OFF; n[1] = e->loop_direction[ch]; n[2] = e->turn_fade[ch];
+            n[3] = e->reverse_mode[ch];
             sprintf(key, "Direction%d", ch + 1);
             write_line(&file, key, n, DIRECTION_NUMBERS, NO_DECIMALS);
         }

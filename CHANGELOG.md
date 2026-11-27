@@ -10,7 +10,8 @@ Patch: fixes. The version is shown in the patcher and under
 
 - Direction, a page after EQ CV on `Mutate`: Reverse CV reverses a note
   that starts while the chosen input is above 1.5 V, and Loop Direction
-  plays the loop Forward, Backward or Ping-Pong. Turn XFade crossfades each
+  plays the loop Forward, Backward or Ping-Pong. Reverse Mode Live makes the
+  note follow the CV throughout, turning where it is. Turn XFade crossfades each
   turn or loop wrap, Off to 100 ms, on Forward loops too. Reversed notes mirror
   everything, loops included; a released gated loop plays out the way it
   was going. Grain mode follows the note's direction. It does nothing on a
