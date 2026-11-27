@@ -69,8 +69,8 @@ struct direction_table {
     u8 scrub[PRESET_CHANNELS];      /* the Scrub CV input, or INPUT_NONE */
     u8 timelock[PRESET_CHANNELS];   /* Time Lock plays it: only Reverse CV applies (timelock_channel) */
     u32 smooth[PRESET_CHANNELS];    /* Q16: the Scrub position's share of the way to the CV a frame */
-    s32 scrub_low[PRESET_CHANNELS]; /* CV counts that land on Sample Start */
-    s32 scrub_scale[PRESET_CHANNELS]; /* Q30 / counts across to Sample End, negative turned round; 0: a step */
+    s32 scrub_offset[PRESET_CHANNELS]; /* Q16 of the zone: where 0 V lands */
+    s32 scrub_scale[PRESET_CHANNELS];  /* Q16 of the zone 5 V (32768 counts) moves */
     struct turn_zone zone[PRESET_CHANNELS][ZONES];
 };
 static struct direction_table tables[2];
@@ -87,7 +87,7 @@ struct voice {
     u32 turn_phase, turn_step;        /* Q16 through a turn's crossfade; a zero step: none */
     u8 turn_zone, turn_down;          /* its zone, and the way the note was going */
     s64 turn_position;                /* Q32: where that way reads now */
-    s64 scrub_position;               /* Q32: where Scrub sends the voice, smoothed */
+    s64 scrub_position;               /* Q32 of the zone, unwrapped: where Scrub sends the voice, smoothed */
     u8 scrub_ready;                   /* scrub_position holds a place */
 };
 static struct voice voices[PRESET_CHANNELS];
@@ -205,6 +205,13 @@ static void wrap(struct voice *v, const struct direction_table *t, u32 c, s64 ne
  * A move too far for a step is a write. Returns whether the channel is
  * scrubbed this frame (its loop taken from the stage, its step replaced). */
 #define SCRUB_STEP_LIMIT      ((s64)32 << 32) /* frames a frame moved by a step */
+/* What the Scrub page shows: the CV and where it sends the voice. */
+static struct { s32 cv; u32 at; } scrub_shown[PRESET_CHANNELS];
+void direction_scrub_shown(u32 channel, s32 *cv, u32 *at)
+{
+    *cv = scrub_shown[channel].cv; *at = scrub_shown[channel].at;
+}
+
 static u32 scrub_frame(u32 c, const struct direction_table *t, u32 triggers)
 {
     struct voice *v = &voices[c];
@@ -217,19 +224,24 @@ static u32 scrub_frame(u32 c, const struct direction_table *t, u32 triggers)
     }
     u32 first = voice_frame(VOICE_START, c), end = voice_frame(VOICE_END, c);
     if (end <= first + 2 * EDGE_FRAMES) return 0;
-    s32 cv = ((volatile s16 *)EQ_CV_SAMPLES)[t->scrub[c]], scale = t->scrub_scale[c];
-    s64 share = scale ? ((s64)(cv - t->scrub_low[c]) * scale) >> 14 : (cv >= t->scrub_low[c] ? 1 << 16 : 0); /* Q16 */
-    if (share < 0) share = 0;
-    if (share > 1 << 16) share = 1 << 16;
-    s64 target = frames_q32(first) + (s64)(((u64)(end - EDGE_FRAMES - first) * (u64)share) << 16);
-    if (!v->scrub_ready) { v->scrub_position = target; v->scrub_ready = 1; }
-    else v->scrub_position += ((target - v->scrub_position) >> 16) * (s64)t->smooth[c];
-    s64 p = playhead_get(c), move = v->scrub_position - p;
+    /* Offset + CV x Scale, as a Q32 share of the zone, round the zone. The
+     * smoothing takes the short way round, so a wrap stays a jump. */
+    s32 cv = ((volatile s16 *)EQ_CV_SAMPLES)[t->scrub[c]];
+    s64 share = ((s64)t->scrub_offset[c] << 16) + (((s64)cv * t->scrub_scale[c]) << 1);
+    if (!v->scrub_ready) { v->scrub_position = share; v->scrub_ready = 1; }
+    else {
+        s64 d = (s32)(u32)(share - v->scrub_position); /* the way round, within half the zone */
+        v->scrub_position += (d >> 16) * (s64)t->smooth[c];
+    }
+    u32 at = (u32)v->scrub_position;                   /* wrapped: 0 .. 1 of the zone, Q32 */
+    s64 target = frames_q32(first) + (s64)((u64)(end - EDGE_FRAMES - first) * at);
+    scrub_shown[c].cv = cv; scrub_shown[c].at = at;
+    s64 p = playhead_get(c), move = target - p;
     s32 step = 0;
     if (move < SCRUB_STEP_LIMIT && move > -SCRUB_STEP_LIMIT) step = (s32)(move >> (32u - AUDIO_STEP_SHIFT));
     else {
-        playhead_set(c, v->scrub_position);
-        if (pair) playhead_set(c + 1, v->scrub_position);
+        playhead_set(c, target);
+        if (pair) playhead_set(c + 1, target);
     }
     patch_step_override[c] = step;
     patch_step_override_mask[c] = -1;
@@ -519,11 +531,9 @@ void direction_foreground(void)
         u32 smooth = direction_scrub_smooth[c] <= SCRUB_SMOOTH_MS_MAX ? direction_scrub_smooth[c] : SCRUB_SMOOTH_MS_MAX;
         t->scrub[c] = scrub < 0 ? INPUT_NONE : (u8)scrub;
         t->smooth[c] = smooth ? (1u << 16) / (smooth * FRAMES_PER_MS) : 1u << 16;
-        /* The trims, hundredths of a volt, as CV counts (32768 is 5 V). */
-        s32 low = (s32)direction_scrub_low[c] * EQ_CV_COUNTS_FULL / SCRUB_TRIM_MAX;
-        s32 high = ((s32)direction_scrub_high[c] + SCRUB_HIGH_DEFAULT) * EQ_CV_COUNTS_FULL / SCRUB_TRIM_MAX;
-        t->scrub_low[c] = low;
-        t->scrub_scale[c] = high != low ? (s32)((1 << 30) / (high - low)) : 0;
+        /* Offset in tenths of a percent, Scale in percent, as Q16 of the zone. */
+        t->scrub_offset[c] = (s32)direction_scrub_offset[c] * 65536 / SCRUB_OFFSET_MAX;
+        t->scrub_scale[c] = ((s32)direction_scrub_scale[c] + SCRUB_SCALE_DEFAULT) * 65536 / 100;
         if (input < 0 && scrub < 0 && t->loop[c] == LOOP_DIRECTION_FORWARD && !t->fade[c]) continue;
         t->on[c] = 1;
         any = 1;

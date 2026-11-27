@@ -169,6 +169,7 @@ void direction_foreground(void);
 void direction_init(void);
 int direction_active(void);
 int direction_down(u32 channel);   /* the voice plays toward Sample Start */
+void direction_scrub_shown(u32 channel, s32 *cv, u32 *at); /* the Scrub CV (counts) and where it lands (Q32 of the zone) */
 u32 direction_view(u32 channel);   /* Time Lock's view for the channel's note: 0 plain, 1 mirrored */
 int timelock_mirror_ready(u32 channel); /* timelock.c: the channel's zone can play mirrored */
 void direction_page_init(void);    /* direction_page.c: the Direction page, after EQ CV on Mutate */

@@ -3,8 +3,8 @@
 /* The pages after EQ CV on Mutate (direction.c):
  * - Direction: the channel's Reverse CV input and mode, its loop's direction
  *   and the crossfade at a turn;
- * - Scrub: the CV input that sets the playhead, its smoothing, and the
- *   voltages that land on Sample Start and Sample End.
+ * - Scrub: the CV input that sets the playhead, its smoothing, Offset and
+ *   Scale, and the incoming CV with where it lands.
  * A Scrub channel ignores the Direction page, and Time Lock the Scrub page:
  * they gray. */
 
@@ -19,7 +19,8 @@ char *ui_format_cv_input_selector(char *dest, const signed short *selector, s32 
 #define NOTE_Y              91
 #define XFADE_COARSE        10     /* a push-turn moves Turn XFade 10 ms */
 #define SMOOTH_COARSE       10     /* and Smooth 10 ms */
-#define TRIM_COARSE         10     /* and a trim 0.10 V */
+#define OFFSET_COARSE       10     /* and Offset 1% */
+#define SCALE_COARSE        10     /* and Scale 10% */
 #define HUNDREDTHS          100
 #define POPUP_DY            6
 #define TEXT_BYTES          24u
@@ -93,8 +94,8 @@ static u32 revision(void)
     const u8 *b[] = {&direction_reverse_input[c], &direction_reverse_mode[c], &direction_loop[c], &direction_turn_fade[c],
                      &direction_scrub_input[c], &direction_scrub_smooth[c]};
     for (u32 i = 0; i < sizeof(b) / sizeof(b[0]); ++i) sum = sum * 31 + *b[i];
-    sum = sum * 31 + (u32)(u16)direction_scrub_low[c];
-    sum = sum * 31 + (u32)(u16)direction_scrub_high[c];
+    sum = sum * 31 + (u32)(u16)direction_scrub_offset[c];
+    sum = sum * 31 + (u32)(u16)direction_scrub_scale[c];
     return sum * 31 + (u32)timelock_wanted(c);
 }
 
@@ -134,21 +135,42 @@ static u32 d_hold(u32 channel, u32 field)
 
 /* ---- Scrub ---- */
 
-enum { S_INPUT, S_SMOOTH, S_LOW, S_HIGH, S_FIELDS };
-static const char *const s_titles[S_FIELDS] = {"Scrub CV", "Scrub Smooth", "Scrub LoTrim", "Scrub HiTrm"};
+enum { S_INPUT, S_SMOOTH, S_OFFSET, S_SCALE, S_FIELDS };
+static const char *const s_titles[S_FIELDS] = {"Scrub CV", "Scrub Smooth", "Scrub Offset", "Scrub Scale"};
 static const s32 s_rows[S_FIELDS] = {ROW_1_Y, ROW_1_Y, ROW_2_Y, ROW_2_Y};
-static s32 high_of(u32 c) { return direction_scrub_high[c] + SCRUB_HIGH_DEFAULT; }
+static s32 scale_of(u32 c) { return direction_scrub_scale[c] + SCRUB_SCALE_DEFAULT; }
 
-static void volts_text(char *out, s32 hundredths)
-{
-    s32 m = hundredths < 0 ? -hundredths : hundredths;
-    sprintf(out, "%c%d.%02d V", hundredths < 0 ? '-' : '+', m / HUNDREDTHS, m % HUNDREDTHS);
-}
 static void s_value(char *out, u32 c, u32 f)
 {
     if (f == S_INPUT) input_text(out, c, direction_scrub_input[c]);
     else if (f == S_SMOOTH) ms_text(out, direction_scrub_smooth[c]);
-    else volts_text(out, f == S_LOW ? direction_scrub_low[c] : high_of(c));
+    else if (f == S_OFFSET) {
+        s32 o = direction_scrub_offset[c], m = o < 0 ? -o : o;
+        sprintf(out, "%c%d.%d%%", o < 0 ? '-' : '+', m / 10, m % 10);
+    } else sprintf(out, "%c%d%%", scale_of(c) < 0 ? '-' : '+', scale_of(c) < 0 ? -scale_of(c) : scale_of(c));
+}
+
+/* The incoming CV in volts, and where it sends the voice: a bar of the zone
+ * (Sample Start to Sample End) with a marker. */
+#define BAR_Y               (ROW_3_Y + ROW_DY + 3)
+#define BAR_WIDTH           (OLED_SIDE - 2 * LEFT_X)
+#define BAR_HEIGHT          7
+#define MARKER_WIDTH        3
+#define COLOR_FRAME         0x18c6u
+static void live_draw(u32 c, u32 off)
+{
+    char line[TEXT_BYTES];
+    s32 cv; u32 at;
+    direction_scrub_shown(c, &cv, &at);
+    s32 cv100 = cv * 500 / EQ_CV_COUNTS_FULL, m = cv100 < 0 ? -cv100 : cv100;
+    heading(LEFT_X, ROW_3_Y, "IN");
+    if (off) sprintf(line, "--"); else sprintf(line, "%c%d.%02d V", cv100 < 0 ? '-' : '+', m / HUNDREDTHS, m % HUNDREDTHS);
+    text(LEFT_X + 20, ROW_3_Y, line, 0, off);
+    oled_shadow_fill_rect(LEFT_X, BAR_Y, BAR_WIDTH, BAR_HEIGHT, COLOR_FRAME);
+    oled_shadow_fill_rect(LEFT_X + 1, BAR_Y + 1, BAR_WIDTH - 2, BAR_HEIGHT - 2, COLOR_BLACK);
+    if (off) return;
+    u32 x = LEFT_X + 1 + (u32)(((u64)at * (BAR_WIDTH - 2 - MARKER_WIDTH)) >> 32);
+    oled_shadow_fill_rect(x, BAR_Y + 1, MARKER_WIDTH, BAR_HEIGHT - 2, COLOR_WHITE);
 }
 
 static void s_draw(u32 channel, u32 field, u32 editing)
@@ -161,21 +183,32 @@ static void s_draw(u32 channel, u32 field, u32 editing)
     text(LEFT_X, ROW_1_Y + ROW_DY, line, field == S_INPUT, locked);
     s_value(line, c, S_SMOOTH);
     text(CV_COLUMN_X, ROW_1_Y + ROW_DY, line, field == S_SMOOTH, off);
-    heading(LEFT_X, ROW_2_Y, "LOTRIM");
-    heading(CV_COLUMN_X, ROW_2_Y, "HITRM");
-    s_value(line, c, S_LOW);
-    text(LEFT_X, ROW_2_Y + ROW_DY, line, field == S_LOW, off);
-    s_value(line, c, S_HIGH);
-    text(CV_COLUMN_X, ROW_2_Y + ROW_DY, line, field == S_HIGH, off);
-    if (locked) text(LEFT_X, ROW_3_Y, "Off: Time Lock on", 0, 1);
+    heading(LEFT_X, ROW_2_Y, "OFFSET");
+    heading(CV_COLUMN_X, ROW_2_Y, "SCALE");
+    s_value(line, c, S_OFFSET);
+    text(LEFT_X, ROW_2_Y + ROW_DY, line, field == S_OFFSET, off);
+    s_value(line, c, S_SCALE);
+    text(CV_COLUMN_X, ROW_2_Y + ROW_DY, line, field == S_SCALE, off);
+    live_draw(c, off);
+    if (locked) text(LEFT_X, NOTE_Y + ROW_DY, "Off: Time Lock on", 0, 1);
     if (editing && field < S_FIELDS) { s_value(line, c, field); popup(s_rows[field], line, s_titles[field]); }
 }
 
-static void set_trim(u32 c, u32 field, s32 hundredths)
+/* The page redraws as the CV moves, at most about 25 times a second as the
+ * EQ graph does (CURVE_REFRESH_TICKS): about a hundredth of a volt or of
+ * the bar. */
+#define LIVE_REFRESH_TICKS  40u
+static u32 s_revision(void)
 {
-    hundredths = clamp(hundredths, SCRUB_TRIM_MIN, SCRUB_TRIM_MAX);
-    if (field == S_LOW) direction_scrub_low[c] = (s16)hundredths;
-    else direction_scrub_high[c] = (s16)(hundredths - SCRUB_HIGH_DEFAULT);
+    static u32 at_tick, live;
+    u32 now = REG32(TICKS);
+    if ((u32)(now - at_tick) >= LIVE_REFRESH_TICKS) {
+        at_tick = now;
+        s32 cv; u32 at;
+        direction_scrub_shown(panel_selected_channel(), &cv, &at);
+        live = (u32)(cv >> 6) * 31 + (at >> 25);
+    }
+    return revision() * 31 + live;
 }
 
 static void s_step(u32 channel, u32 field, s32 delta)
@@ -184,8 +217,10 @@ static void s_step(u32 channel, u32 field, s32 delta)
     if (field == S_INPUT) direction_scrub_input[channel] = (u8)clamp((s32)direction_scrub_input[channel] + delta, 0, INPUTS);
     else if (field == S_SMOOTH)
         direction_scrub_smooth[channel] = (u8)clamp(panel_step(direction_scrub_smooth[channel], delta, SMOOTH_COARSE, 0), 0, SCRUB_SMOOTH_MS_MAX);
-    else if (field == S_LOW) set_trim(channel, field, panel_step(direction_scrub_low[channel], delta, TRIM_COARSE, 0));
-    else if (field == S_HIGH) set_trim(channel, field, panel_step(high_of(channel), delta, TRIM_COARSE, 0));
+    else if (field == S_OFFSET)
+        direction_scrub_offset[channel] = (s16)clamp(panel_step(direction_scrub_offset[channel], delta, OFFSET_COARSE, 0), -SCRUB_OFFSET_MAX, SCRUB_OFFSET_MAX);
+    else if (field == S_SCALE)
+        direction_scrub_scale[channel] = (s16)(clamp(panel_step(scale_of(channel), delta, SCALE_COARSE, 0), -SCRUB_SCALE_MAX, SCRUB_SCALE_MAX) - SCRUB_SCALE_DEFAULT);
     else return;
     ++own_revision;
 }
@@ -194,25 +229,26 @@ static void s_position(u32 channel, u32 field, u32 q16)
 {
     if (field == S_INPUT) direction_scrub_input[channel] = (u8)linear(0, INPUTS, q16);
     else if (field == S_SMOOTH) direction_scrub_smooth[channel] = (u8)linear(0, SCRUB_SMOOTH_MS_MAX, q16);
-    else if (field == S_LOW || field == S_HIGH) set_trim(channel, field, linear(SCRUB_TRIM_MIN, SCRUB_TRIM_MAX, q16));
+    else if (field == S_OFFSET) direction_scrub_offset[channel] = (s16)linear(-SCRUB_OFFSET_MAX, SCRUB_OFFSET_MAX, q16);
+    else if (field == S_SCALE) direction_scrub_scale[channel] = (s16)(linear(-SCRUB_SCALE_MAX, SCRUB_SCALE_MAX, q16) - SCRUB_SCALE_DEFAULT);
     else return;
     ++own_revision;
 }
 
-/* Hold ENTER: Off, Off, 0 V, +5 V. */
+/* Hold ENTER: Off, Off, 0%, 100%. */
 static u32 s_hold(u32 channel, u32 field)
 {
     if (field == S_INPUT && direction_scrub_input[channel]) direction_scrub_input[channel] = 0;
     else if (field == S_SMOOTH && direction_scrub_smooth[channel]) direction_scrub_smooth[channel] = 0;
-    else if (field == S_LOW && direction_scrub_low[channel]) direction_scrub_low[channel] = 0;
-    else if (field == S_HIGH && direction_scrub_high[channel]) direction_scrub_high[channel] = 0;
+    else if (field == S_OFFSET && direction_scrub_offset[channel]) direction_scrub_offset[channel] = 0;
+    else if (field == S_SCALE && direction_scrub_scale[channel]) direction_scrub_scale[channel] = 0;
     else return 0;
     ++own_revision;
     return 1;
 }
 
 static const struct panel_page scrub_page = {
-    S_FIELDS, s_draw, s_step, s_position, revision, no_sample, 0, 0, s_hold, 0, 0, 0};
+    S_FIELDS, s_draw, s_step, s_position, s_revision, no_sample, 0, 0, s_hold, 0, 0, 0};
 static const struct panel_page direction_page = {
     D_FIELDS, d_draw, d_step, d_position, revision, no_sample, &scrub_page, 0, d_hold, 0, 0, 0};
 

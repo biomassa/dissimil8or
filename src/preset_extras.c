@@ -41,10 +41,11 @@
  *     selector (-4 none), the loop's direction: 0 forward, 1 backward,
  *     2 ping-pong, the turn crossfade in ms, and the Reverse CV mode: 0 at
  *     note start, 1 live (absent: 0). Written when any is set.
- *   Scrub<c> : source smooth [low high]. The CV input selector that sets
- *     the playhead (-4 none), smoothing added to stock's in ms, and the
- *     voltages that land on Sample Start and Sample End in hundredths of a
- *     volt (absent: 0 and 500). Written when any differs from its default.
+ *   Scrub<c> : source smooth [offset scale]. The CV input selector that
+ *     sets the playhead (-4 none), smoothing added to stock's in ms, where
+ *     0 V lands in tenths of a percent of the zone, and the share of the
+ *     zone 5 V sweeps in percent (absent: 0 and 100). Written when any
+ *     differs from its default.
  *   MixFX<n> : sixteen bytes (0-255) of the extension's settings, n from 1:
  *     bytes 16(n-1) on. Written when any is not 0. ext/mix_fx.h defines them.
  * Format 1 grain lines, read into all eight channels:
@@ -83,8 +84,8 @@
 #define TIME_LOCK_ZONE_NUMBERS    1u        /* beats */
 #define DIRECTION_NUMBERS         4u        /* reverse loop fade mode */
 #define DIRECTION_NUMBERS_MIN     2u        /* fade and mode may be absent */
-#define SCRUB_NUMBERS             4u        /* source smooth low high */
-#define SCRUB_NUMBERS_MIN         2u        /* low and high may be absent */
+#define SCRUB_NUMBERS             4u        /* source smooth offset scale */
+#define SCRUB_NUMBERS_MIN         2u        /* offset and scale may be absent */
 
 u32 extras_parse_file_stock(u32 model, void *file);
 u32 extras_parse_field_stock(u32 *state, const char *line);
@@ -296,7 +297,7 @@ static void line(u32 model, const char *s)
     if (!strncasecmp(s, "Scrub", 5)) {
         s += 5;
         u32 channel = (u32)(*s++ - '1');
-        s32 n[SCRUB_NUMBERS] = {EQ_CV_SOURCE_OFF, 0, 0, SCRUB_HIGH_DEFAULT}, more;
+        s32 n[SCRUB_NUMBERS] = {EQ_CV_SOURCE_OFF, 0, 0, SCRUB_SCALE_DEFAULT}, more;
         u32 count = 0;
         if (channel >= CHANNELS) return;
         for (const char *next; count < SCRUB_NUMBERS && (next = number(s, &n[count])); s = next) ++count;
@@ -304,8 +305,8 @@ static void line(u32 model, const char *s)
         if (count < SCRUB_NUMBERS_MIN || number(s, &more) || !e) return;
         e->scrub_input[channel] = (u8)(clamp(n[0], EQ_CV_SOURCE_OFF, EQ_CV_SOURCE_MAX) - EQ_CV_SOURCE_OFF);
         e->scrub_smooth[channel] = (u8)clamp(n[1], 0, SCRUB_SMOOTH_MS_MAX);
-        e->scrub_low[channel] = (s16)clamp(n[2], SCRUB_TRIM_MIN, SCRUB_TRIM_MAX);
-        e->scrub_high[channel] = (s16)(clamp(n[3], SCRUB_TRIM_MIN, SCRUB_TRIM_MAX) - SCRUB_HIGH_DEFAULT);
+        e->scrub_offset[channel] = (s16)clamp(n[2], -SCRUB_OFFSET_MAX, SCRUB_OFFSET_MAX);
+        e->scrub_scale[channel] = (s16)(clamp(n[3], -SCRUB_SCALE_MAX, SCRUB_SCALE_MAX) - SCRUB_SCALE_DEFAULT);
         return;
     }
     if (!strncasecmp(s, "Direction", 9)) {
@@ -499,9 +500,9 @@ static void append(const char *path, const struct extras *e)
         }
         for (u32 ch = 0; ch < CHANNELS; ++ch) {
             char key[KEY_BYTES];
-            if (!e->scrub_input[ch] && !e->scrub_smooth[ch] && !e->scrub_low[ch] && !e->scrub_high[ch]) continue;
+            if (!e->scrub_input[ch] && !e->scrub_smooth[ch] && !e->scrub_offset[ch] && !e->scrub_scale[ch]) continue;
             n[0] = e->scrub_input[ch] + EQ_CV_SOURCE_OFF; n[1] = e->scrub_smooth[ch];
-            n[2] = e->scrub_low[ch]; n[3] = e->scrub_high[ch] + SCRUB_HIGH_DEFAULT;
+            n[2] = e->scrub_offset[ch]; n[3] = e->scrub_scale[ch] + SCRUB_SCALE_DEFAULT;
             sprintf(key, "Scrub%d", ch + 1);
             write_line(&file, key, n, SCRUB_NUMBERS, NO_DECIMALS);
         }

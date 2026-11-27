@@ -20,9 +20,10 @@ Patch: fixes. The version is shown in the patcher and under
   finds the reversed sound's hits), and with Direction's Reverse CV, Note or
   Live, where each reversed slice swells into its hit on the beat, and with
   Backward and Ping-Pong loops, turning with Turn XFade.
-- Scrub, a page after Direction: a CV input sets the playhead, LoTrim's
-  voltage at Sample Start to HiTrm's at Sample End (−5 to +5 V, 0 and +5 V
-  to start with; crossed, the scrub turns round), with optional smoothing.
+- Scrub, a page after Direction: a CV input sets the playhead, at Offset
+  plus the CV times Scale across the zone, wrapping round at the ends, with
+  optional smoothing. The page shows the incoming CV in volts and where it
+  lands.
   Rossum's Pitch and Loop pages say on the top line when Scrub ignores them.
 - `Mutate` steps through the new pages before EQ: Mutate, Direction, Scrub,
   EQ, EQ CV.
