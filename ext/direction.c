@@ -471,7 +471,9 @@ static void scrub_notices(void)
         showing = 0;
         u32 m = c && channel_record(c)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT ? c - 1u : c;
         if (direction_scrub_input[m] && !timelock_wanted(m))
-            waiting = page == PITCH_PAGE_STATE ? "Scrub: pitch ignored" : page == LOOP_PAGE_STATE ? "Scrub: loop ignored" : 0;
+            /* With Grain on, pitch still sets the grains' pitch. */
+            waiting = page == PITCH_PAGE_STATE ? (patch_grains[m].value[GRAIN_ON] ? "Scrub: affects grains" : "Scrub: pitch ignored")
+                    : page == LOOP_PAGE_STATE ? "Scrub: loop ignored" : 0;
     }
     /* Stock's own messages go first, but for the Loop page's standing hint,
      * which is about the loop the channel ignores. */
