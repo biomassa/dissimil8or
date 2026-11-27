@@ -10,7 +10,8 @@ Patch: fixes. The version is shown in the patcher and under
 
 - Direction, a page after EQ CV on `Mutate`: Reverse CV reverses a note
   that starts while the chosen input is above 1.5 V, and Loop Direction
-  plays the loop Forward, Backward or Ping-Pong. Reversed notes mirror
+  plays the loop Forward, Backward or Ping-Pong; each turn crossfades over
+  5 ms so it doesn't click. Reversed notes mirror
   everything, loops included; a released gated loop plays out the way it
   was going. Grain mode follows the note's direction. It does nothing on a
   channel with Time Lock on.

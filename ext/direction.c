@@ -19,6 +19,9 @@
  * after a write of p, so a write aims a step short of where the next frame
  * should read. A jump round the loop splices: the step it makes in the
  * output is carried as an offset that decays, as stock's own loop splice.
+ * A turn crossfades: for TURN_FADE_FRAMES the way the note was going plays
+ * on past the turn, read here from the voice's buffer, fading out while
+ * the voice fades in, so the waveform does not reverse in one frame.
  *
  * Channels with Time Lock on are left alone. The hook runs after Time Lock
  * and grain mode, which read where the voice read this frame. */
@@ -33,16 +36,29 @@
 #define VOICE_FRACTION_SHIFT  5u
 #define VOICE_ENDED           0x9ffff8e8u /* a byte a channel: 0xff once past its end */
 #define VOICE_ENDED_YES       0xffu
+#define CHANNEL_REVERSE       0x265u      /* stock Reverse, in the channel record */
 #define REVERSE_HIGH          9830        /* 1.5 V: a note starts reversed */
 #define REVERSE_LOW           4915        /* 0.75 V: until it falls below */
 #define EDGE_FRAMES           4u          /* a reversed note starts this far inside Sample End */
 #define END_FADE_FRAMES       96u         /* 2 ms where a note runs out at Sample Start */
 #define SPLICE_DECAY_SHIFT    6u          /* the splice offset loses 1/64 a frame */
 #define INPUT_NONE            0xffu
+#define TURN_FADE_FRAMES      240u        /* 5 ms crossfade at a turn */
+#define SAMPLE_SHIFT          4u          /* Q31 PCM to Q27 for the cubic */
+#define READ_MARGIN           4u          /* frames the cubic reads around a position */
+#define VOICE_BASE            0x9ffff5c0u /* the latched read base: buffer word offset, 1/32 frames */
+#define VOICE_BASE_OFFSET     0x810u      /* in it: the interpolator's window, 64.5 frames */
 #define Q31_MAX               0x7fffffff
 #define Q31_MIN               (-Q31_MAX - 1)
 
-struct direction_table { u8 on[PRESET_CHANNELS], pair[PRESET_CHANNELS], input[PRESET_CHANNELS], loop[PRESET_CHANNELS]; };
+/* Each channel's zones as the voice reads them: frame 0 of the buffer it
+ * plays and of its Stereo/Right partner's, the frames, and the latched base
+ * that buffer gives (VOICE_BASE), to check the voice is on it. */
+struct turn_zone { const s32 *pcm[2]; u32 frames, base; };
+struct direction_table {
+    u8 on[PRESET_CHANNELS], pair[PRESET_CHANNELS], input[PRESET_CHANNELS], loop[PRESET_CHANNELS];
+    struct turn_zone zone[PRESET_CHANNELS][ZONES];
+};
 static struct direction_table tables[2];
 static volatile u32 live;
 static u32 active;
@@ -54,9 +70,14 @@ struct voice {
     u8 starting;                      /* reversed, and not yet moved to Sample End */
     u32 fade, fade_frames;            /* frames left of the run-out fade, and its length */
     s32 offset[2], last[2][2];        /* the splice offsets; the last two outputs */
+    u32 turn_fade;                    /* frames left of a turn's crossfade */
+    u8 turn_zone, turn_down;          /* its zone, and the way the note was going */
+    s64 turn_position;                /* Q32: where that way reads now */
 };
 static struct voice voices[PRESET_CHANNELS];
 static u8 high[EQ_CV_INPUTS];
+static u32 turn_gain[TURN_FADE_FRAMES + 1]; /* Q30: sin^2, the fade-in's gain through a turn */
+
 
 static inline s64 playhead_get(u32 c)
 {
@@ -72,6 +93,26 @@ static inline void playhead_set(u32 c, s64 value)
 static inline s64 frames_q32(u32 frame) { return (s64)frame << 32; }
 static inline u32 voice_frame(u32 base, u32 c) { return REG32(base + c * 4u) >> VOICE_FRACTION_SHIFT; }
 static inline s32 saturate(s64 x) { return x > Q31_MAX ? Q31_MAX : x < Q31_MIN ? Q31_MIN : (s32)x; }
+
+/* Four-point cubic through p[-1..2] at fraction f (Q31), Q27 out, as Time Lock reads. */
+static inline s32 high32(s32 a, s32 b) { return (s32)(((s64)a * b) >> 32); }
+static inline s32 interpolate(const s32 *p, s32 f)
+{
+    s32 a = p[-1] >> SAMPLE_SHIFT, b = p[0] >> SAMPLE_SHIFT, c = p[1] >> SAMPLE_SHIFT, d = p[2] >> SAMPLE_SHIFT;
+    s32 c1 = (c - a) >> 1;
+    s32 c2 = a - 2 * b - (b >> 1) + 2 * c - (d >> 1);
+    s32 c3 = ((d - a) >> 1) + (b - c) + ((b - c) >> 1);
+    s32 y = high32(c3, f) << 1;
+    y = high32(y + c2, f) << 1;
+    y = high32(y + c1, f) << 1;
+    return y + b;
+}
+/* The voice's buffer read at a Q32 position, Q31; silence outside it. */
+static s32 buffer_read(const s32 *pcm, u32 frames, s64 position)
+{
+    if (!pcm || position < frames_q32(READ_MARGIN) || position >= frames_q32(frames - READ_MARGIN)) return 0;
+    return saturate((s64)interpolate(pcm + (u32)(position >> 32), (s32)((u32)position >> 1)) << SAMPLE_SHIFT);
+}
 
 /* The output after the splice offset, which a jump last frame sets from the
  * step it made against the line of the two outputs before. */
@@ -92,6 +133,20 @@ static void start(struct voice *v, const struct direction_table *t, u32 c)
     v->state = VOICE_PLAYING;
     v->reversed = input != INPUT_NONE && high[input];
     v->down = v->starting = v->reversed;
+}
+
+/* A turn: the way the note was going plays on from `next`, where it would
+ * have read, while the voice turns, if the voice reads the buffer the table
+ * has for its zone. */
+static void turn_start(struct voice *v, const struct direction_table *t, u32 c, s64 next)
+{
+    u32 zone = REG32(VOICE_END + c * 4u) & (ZONES - 1u);
+    const struct turn_zone *z = &t->zone[c][zone];
+    if (!z->pcm[0] || REG32(VOICE_BASE + c * 4u) != z->base) return;
+    v->turn_zone = (u8)zone;
+    v->turn_down = v->down;
+    v->turn_position = next;
+    v->turn_fade = TURN_FADE_FRAMES;
 }
 
 /* One channel's frame; returns whether its loop is taken from the stage. */
@@ -129,6 +184,16 @@ static u32 channel_frame(u32 c, s32 *mix, const s32 *steps, const struct directi
         if (pair) mix[c + 1] = spliced(v, 1, mix[c + 1]);
     }
     v->splice = 0;
+    if (v->turn_fade) {
+        const struct turn_zone *z = &t->zone[c][v->turn_zone];
+        u32 g = turn_gain[TURN_FADE_FRAMES + 1u - v->turn_fade], h = (1u << 30) - g;
+        if (!grains) {
+            mix[c] = saturate(((s64)mix[c] * g + (s64)buffer_read(z->pcm[0], z->frames, v->turn_position) * h) >> 30);
+            if (pair) mix[c + 1] = saturate(((s64)mix[c + 1] * g + (s64)buffer_read(z->pcm[1], z->frames, v->turn_position) * h) >> 30);
+        }
+        v->turn_position += v->turn_down ? -step : step;
+        v->turn_fade--;
+    }
     if (v->fade) {
         s64 g = ((s64)--v->fade << 31) / v->fade_frames;
         mix[c] = (s32)(((s64)mix[c] * g) >> 31);
@@ -150,10 +215,10 @@ static u32 channel_frame(u32 c, s32 *mix, const s32 *steps, const struct directi
         s64 low = frames_q32(loop), high_ = frames_q32(turn), length = high_ - low;
         if (v->inside && velocity > 0 && next >= high_) {
             if (round > 0) { next -= length; v->splice = 1; }
-            else { next = 2 * high_ - next; v->down ^= 1; }
+            else { turn_start(v, t, c, next); next = 2 * high_ - next; v->down ^= 1; }
         } else if (v->inside && velocity < 0 && next < low) {
             if (round < 0) { next += length; v->splice = 1; }
-            else { next = 2 * low - next; v->down ^= 1; }
+            else { turn_start(v, t, c, next); next = 2 * low - next; v->down ^= 1; }
         }
         if (v->inside && next < low) next = low;     /* a step longer than the loop */
         if (v->inside && next >= high_) next = high_ - 1;
@@ -220,6 +285,21 @@ void direction_foreground(void)
         t->on[c] = 1;
         t->pair[c] = c + 1 < PRESET_CHANNELS && channel_record(c + 1)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT;
         any = 1;
+        /* The buffers as grain mode finds them (grains.c, ranges_build). */
+        u32 reversed = channel_record(c)[CHANNEL_REVERSE] ? 2u : 0u;
+        for (u32 z = 0; z < ZONES; ++z) {
+            const u8 *zone = zone_record(c, z), *sample = zone[0] ? ready_sample(c, z) : 0;
+            if (!sample) continue;
+            u32 side = t->pair[c] ? 0 : zone[ZONE_SIDE] & 1u;
+            u32 left = REG32((u32)sample + SAMPLE_BUFFER_0 + (reversed + side) * 4u);
+            u32 right = t->pair[c] ? REG32((u32)sample + SAMPLE_BUFFER_0 + (reversed + 1u) * 4u) : 0;
+            if (!left) continue;
+            struct turn_zone *tz = &t->zone[c][z];
+            tz->pcm[0] = (const s32 *)left + SAMPLE_GUARD_FRAMES;
+            tz->pcm[1] = right ? (const s32 *)right + SAMPLE_GUARD_FRAMES : 0;
+            tz->frames = REG32((u32)sample + SAMPLE_FRAMES);
+            tz->base = (left - 0x80000000u) / 4u * 32u + VOICE_BASE_OFFSET;
+        }
     }
     if (memcmp(t, &tables[live], sizeof(*t))) {
         MEMORY_BARRIER();
@@ -235,6 +315,16 @@ void direction_foreground(void)
 
 void direction_init(void)
 {
+    /* sin^2 of a quarter turn in TURN_FADE_FRAMES steps, Q30, by rotation
+     * (cos and sin of pi/2 / TURN_FADE_FRAMES, Q30). */
+    s64 x = 1u << 30, y = 0, co = 1073718826, si = 7027574;
+    for (u32 i = 0; i <= TURN_FADE_FRAMES; ++i) {
+        s64 sq = (y * y) >> 30;
+        turn_gain[i] = (u32)(sq < 0 ? 0 : sq > (1 << 30) ? (1 << 30) : sq);
+        s64 nx = (x * co - y * si) >> 30, ny = (x * si + y * co) >> 30;
+        x = nx; y = ny;
+    }
+    turn_gain[TURN_FADE_FRAMES] = 1u << 30;
     memset(tables, 0, sizeof(tables));
     memset(voices, 0, sizeof(voices));
     live = 0; active = 0;
