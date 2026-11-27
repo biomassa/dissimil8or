@@ -3,7 +3,7 @@
 /* Pages that stand in for a stock channel page while shown, in the stock
  * channel-page style: teal headings, the channel strip, the
  * corner zone label, CV source/amount rows with bars, and the stock ENTER
- * edit popup. Mutate steps Bits -> EQ -> EQ CV -> the extension's pages ->
+ * edit popup. Mutate steps Bits -> the extension's pages -> EQ -> EQ CV ->
  * Bits; Phase Mod steps
  * Phase Mod -> the extension's pages (panel_page.h) -> Phase Mod. */
 void eq_bits_stock(u32 *context, u32 argument);
@@ -95,7 +95,7 @@ int sprintf(char *buffer, const char *format, ...);
 /* PAGE_EXTRA and above are the extension's pages, in list order: those Phase
  * Mod steps to, from PAGE_ENVELOPE those Envelope steps to, from PAGE_PITCH
  * those Pitch steps to, from PAGE_MIX those Pan/Mix steps to, and from
- * PAGE_MUTATE those Mutate steps to after EQ CV. */
+ * PAGE_MUTATE those Mutate steps to after Bits, before EQ. */
 enum { PAGE_NONE, PAGE_EQ, PAGE_CV, PAGE_EXTRA, PAGE_ENVELOPE = 64, PAGE_PITCH = 128, PAGE_MIX = 192, PAGE_MUTATE = 224 };
 enum { FIELD_LOW_FREQUENCY, FIELD_MID_FREQUENCY, FIELD_HIGH_FREQUENCY,
        FIELD_LOW_GAIN, FIELD_MID_GAIN, FIELD_HIGH_GAIN, FIELD_LOW_Q, FIELD_MID_Q, FIELD_HIGH_Q,
@@ -373,22 +373,19 @@ void eq_panel_enter(u32 *context, u32 argument)
 {
     (void)argument;
     if (page == PAGE_NONE && opening_press) { opening_press = 0; return; }
-    if (eq_panel_active() && page >= PAGE_CV) {
-        /* After EQ CV, the extension's pages; after the last, Bits. */
-        u32 was = page;
-        page = page == PAGE_CV ? PAGE_MUTATE : page + 1;
-        if (extra()) {
-            show(page);
-            bind(PANEL_MUTATE, PANEL_SHORT_RELEASE, eq_panel_enter);
-            return;
-        }
-        page = was;
+    if (eq_panel_active() && page == PAGE_CV) { /* after EQ CV, Bits */
         eq_bits_stock(context, 0);
         eq_panel_after_bits(context);
         leave();
         return;
     }
-    show(eq_panel_active() ? page + 1 : PAGE_EQ);
+    /* From Bits the extension's pages, one after another, then EQ and EQ CV. */
+    u32 next = !eq_panel_active() ? PAGE_MUTATE : page >= PAGE_MUTATE ? page + 1 : page + 1;
+    if (next >= PAGE_MUTATE) {
+        page = next;
+        if (!extra()) next = PAGE_EQ;
+    }
+    show(next);
     bind(PANEL_MUTATE, PANEL_SHORT_RELEASE, eq_panel_enter);
 }
 /* Phase Mod pressed on its own page or one of the extension's: the next

@@ -18,8 +18,12 @@ Patch: fixes. The version is shown in the patcher and under
   channel with Time Lock on.
 - Time Lock works with stock Reverse on: it finds the reversed sound's hits
   and locks them to the tempo. Before, it switched itself off there.
-- Scrub, on the Direction page: a CV input sets the playhead, 0 V at Sample
-  Start to 5 V at Sample End, with optional smoothing.
+- Scrub, a page after Direction: a CV input sets the playhead, LoTrim's
+  voltage at Sample Start to HiTrm's at Sample End (−5 to +5 V, 0 and +5 V
+  to start with; crossed, the scrub turns round), with optional smoothing.
+  Rossum's Pitch and Loop pages say on the top line when Scrub ignores them.
+- `Mutate` steps through the new pages before EQ: Mutate, Direction, Scrub,
+  EQ, EQ CV.
 - Presets: `ExtrasFormat 4` adds `Direction<c>` and `Scrub<c>` lines. Earlier releases
   load these presets without the Direction settings and drop them on save.
 

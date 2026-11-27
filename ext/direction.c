@@ -68,6 +68,8 @@ struct direction_table {
     u8 live[PRESET_CHANNELS];       /* Reverse CV acts throughout the note */
     u8 scrub[PRESET_CHANNELS];      /* the Scrub CV input, or INPUT_NONE */
     u32 smooth[PRESET_CHANNELS];    /* Q16: the Scrub position's share of the way to the CV a frame */
+    s32 scrub_low[PRESET_CHANNELS]; /* CV counts that land on Sample Start */
+    s32 scrub_scale[PRESET_CHANNELS]; /* Q30 / counts across to Sample End, negative turned round; 0: a step */
     struct turn_zone zone[PRESET_CHANNELS][ZONES];
 };
 static struct direction_table tables[2];
@@ -178,8 +180,9 @@ static void wrap(struct voice *v, const struct direction_table *t, u32 c, s64 ne
     if (!v->turn_step) v->splice = 1;
 }
 
-/* Scrub: the CV sets the playhead, 0 to 5 V across Sample Start to Sample
- * End (EDGE_FRAMES short of it, so stock never ends the note). The voice is
+/* Scrub: the CV sets the playhead, LoTrim's voltage at Sample Start to
+ * HiTrm's at Sample End (EDGE_FRAMES short of it, so stock never ends the
+ * note), held at the ends beyond them. The voice is
  * moved by its step: the stage adds patch_step_override in place of the
  * pitch's, so stock reads there and picks its anti-aliasing for that speed.
  * A move too far for a step is a write. Returns whether the channel is
@@ -197,9 +200,11 @@ static u32 scrub_frame(u32 c, const struct direction_table *t, u32 triggers)
     }
     u32 first = voice_frame(VOICE_START, c), end = voice_frame(VOICE_END, c);
     if (end <= first + 2 * EDGE_FRAMES) return 0;
-    s32 cv = ((volatile s16 *)EQ_CV_SAMPLES)[t->scrub[c]];
-    if (cv < 0) cv = 0;
-    s64 target = frames_q32(first) + (s64)(((u64)(end - EDGE_FRAMES - first) * (u32)cv) << 17);
+    s32 cv = ((volatile s16 *)EQ_CV_SAMPLES)[t->scrub[c]], scale = t->scrub_scale[c];
+    s64 share = scale ? ((s64)(cv - t->scrub_low[c]) * scale) >> 14 : (cv >= t->scrub_low[c] ? 1 << 16 : 0); /* Q16 */
+    if (share < 0) share = 0;
+    if (share > 1 << 16) share = 1 << 16;
+    s64 target = frames_q32(first) + (s64)(((u64)(end - EDGE_FRAMES - first) * (u64)share) << 16);
     if (!v->scrub_ready) { v->scrub_position = target; v->scrub_ready = 1; }
     else v->scrub_position += ((target - v->scrub_position) >> 16) * (s64)t->smooth[c];
     s64 p = playhead_get(c), move = v->scrub_position - p;
@@ -349,8 +354,42 @@ int direction_down(u32 channel)
 
 int direction_active(void) { return active != 0; }
 
+/* Rossum's pages a Scrub channel ignores say so on the top line as they
+ * open (the editor record's page and channel, as eq_panel.c reads them). */
+#define EDITOR_PAGE_STATE     0x58u
+#define EDITOR_CHANNEL        0x5cu
+#define PITCH_PAGE_STATE      9u
+#define LOOP_PAGE_STATE       17u
+#define STATUS_MODE_STANDING  1u          /* a message that stays, as the Loop page's hint */
+static void scrub_notices(void)
+{
+    static u32 seen_page = ~0u, seen_channel = ~0u;
+    static const char *waiting;     /* shown once the top line is free, while the page stays */
+    static u32 showing;             /* ours is on the top line */
+    u32 page = REG32(EQ_EDITOR + EDITOR_PAGE_STATE), c = REG32(EQ_EDITOR + EDITOR_CHANNEL) & 7u;
+    if (page != seen_page || c != seen_channel) {
+        seen_page = page; seen_channel = c; waiting = 0;
+        /* Ours is about the page and channel left: it goes with them. The
+         * band keeps its last text drawn, so it is written over. */
+        if (showing) status_show("");
+        showing = 0;
+        u32 m = c && channel_record(c)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT ? c - 1u : c;
+        if (direction_scrub_input[m] && !timelock_wanted(m))
+            waiting = page == PITCH_PAGE_STATE ? "Scrub: pitch ignored" : page == LOOP_PAGE_STATE ? "Scrub: loop ignored" : 0;
+    }
+    /* Stock's own messages go first, but for the Loop page's standing hint,
+     * which is about the loop the channel ignores. */
+    u8 mode = BYTE(UI_OPERATION_STATUS_STATE + UI_OPERATION_STATUS_MODE);
+    if (waiting && (mode == UI_OPERATION_STATUS_MODE_IDLE || (mode == STATUS_MODE_STANDING && page == LOOP_PAGE_STATE))) {
+        status_show(waiting);
+        waiting = 0;
+        showing = 1;
+    }
+}
+
 void direction_foreground(void)
 {
+    scrub_notices();
     u32 next = live ^ 1u, any = 0;
     struct direction_table *t = &tables[next];
     memset(t, 0, sizeof(*t));
@@ -366,6 +405,11 @@ void direction_foreground(void)
         u32 smooth = direction_scrub_smooth[c] <= SCRUB_SMOOTH_MS_MAX ? direction_scrub_smooth[c] : SCRUB_SMOOTH_MS_MAX;
         t->scrub[c] = scrub < 0 ? INPUT_NONE : (u8)scrub;
         t->smooth[c] = smooth ? (1u << 16) / (smooth * FRAMES_PER_MS) : 1u << 16;
+        /* The trims, hundredths of a volt, as CV counts (32768 is 5 V). */
+        s32 low = (s32)direction_scrub_low[c] * EQ_CV_COUNTS_FULL / SCRUB_TRIM_MAX;
+        s32 high = ((s32)direction_scrub_high[c] + SCRUB_HIGH_DEFAULT) * EQ_CV_COUNTS_FULL / SCRUB_TRIM_MAX;
+        t->scrub_low[c] = low;
+        t->scrub_scale[c] = high != low ? (s32)((1 << 30) / (high - low)) : 0;
         if (input < 0 && scrub < 0 && t->loop[c] == LOOP_DIRECTION_FORWARD && !t->fade[c]) continue;
         t->on[c] = 1;
         t->pair[c] = c + 1 < PRESET_CHANNELS && channel_record(c + 1)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT;

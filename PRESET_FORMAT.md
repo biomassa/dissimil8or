@@ -24,7 +24,7 @@ integers, except frequencies, which may have two decimals.
 | `TimeLock<c>` | on [tempo speed input pulses]: on is 1 for Time Lock on; the rest, written when any is set, as below |
 | `TimeLock<c>Z<z>` | beats: the zone's loop length in beats, 1–128 (written only when set; without the line, Auto) |
 | `Direction<c>` | reverse loop [fade [mode]]: the Reverse CV source, the loop's direction, the turn crossfade and the Reverse CV mode; written when any is set |
-| `Scrub<c>` | source smooth: the CV source that sets the playhead (0–5 V across Sample Start to End) and its smoothing in ms; written when either is set |
+| `Scrub<c>` | source smooth [low high]: the CV source that sets the playhead, its smoothing in ms, and the voltages at Sample Start and Sample End in hundredths of a volt (absent: 0 and 500); written when any differs from its default |
 | `MixFX<n>` | 16 bytes, 0–255, of the mix effect settings from byte 16(n−1), as below; written when any is not 0 |
 
 Add `Z<z>` (for example `EQ1Z2`, `FILTR1Z2`) for a zone with its own EQ or
