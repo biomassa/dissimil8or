@@ -17,11 +17,13 @@
  * patch_stage_unloop), and the hook goes round or turns itself, before the
  * stage would read past the loop's end. The voice reads frame p + step
  * after a write of p, so a write aims a step short of where the next frame
- * should read. A jump round the loop splices: the step it makes in the
- * output is carried as an offset that decays, as stock's own loop splice.
- * A turn crossfades: for TURN_FADE_FRAMES the way the note was going plays
- * on past the turn, read here from the voice's buffer, fading out while
- * the voice fades in, so the waveform does not reverse in one frame.
+ * should read. With a Turn XFade a turn or a jump round the loop
+ * crossfades: the way the note was going plays on past it, read here from
+ * the voice's buffer, fading out (sin^2) while the voice fades in, so the
+ * waveform neither reverses nor steps in one frame. A Turn XFade takes a
+ * Forward loop from stock for that. Without one, a turn is plain and a jump
+ * splices: the step it makes in the output is carried as an offset that
+ * decays, as stock's own loop splice.
  *
  * Channels with Time Lock on are left alone. The hook runs after Time Lock
  * and grain mode, which read where the voice read this frame. */
@@ -43,7 +45,9 @@
 #define END_FADE_FRAMES       96u         /* 2 ms where a note runs out at Sample Start */
 #define SPLICE_DECAY_SHIFT    6u          /* the splice offset loses 1/64 a frame */
 #define INPUT_NONE            0xffu
-#define TURN_FADE_FRAMES      240u        /* 5 ms crossfade at a turn */
+#define FRAMES_PER_MS         48u
+#define SINE_STEPS            256u        /* the quarter sine table */
+#define PHASE_ONE             (1u << 16)  /* a fade's phase, Q16 */
 #define SAMPLE_SHIFT          4u          /* Q31 PCM to Q27 for the cubic */
 #define READ_MARGIN           4u          /* frames the cubic reads around a position */
 #define VOICE_BASE            0x9ffff5c0u /* the latched read base: buffer word offset, 1/32 frames */
@@ -57,6 +61,7 @@
 struct turn_zone { const s32 *pcm[2]; u32 frames, base; };
 struct direction_table {
     u8 on[PRESET_CHANNELS], pair[PRESET_CHANNELS], input[PRESET_CHANNELS], loop[PRESET_CHANNELS];
+    u16 fade[PRESET_CHANNELS];      /* a turn's crossfade, frames; 0: none */
     struct turn_zone zone[PRESET_CHANNELS][ZONES];
 };
 static struct direction_table tables[2];
@@ -70,13 +75,20 @@ struct voice {
     u8 starting;                      /* reversed, and not yet moved to Sample End */
     u32 fade, fade_frames;            /* frames left of the run-out fade, and its length */
     s32 offset[2], last[2][2];        /* the splice offsets; the last two outputs */
-    u32 turn_fade;                    /* frames left of a turn's crossfade */
+    u32 turn_phase, turn_step;        /* Q16 through a turn's crossfade; a zero step: none */
     u8 turn_zone, turn_down;          /* its zone, and the way the note was going */
     s64 turn_position;                /* Q32: where that way reads now */
 };
 static struct voice voices[PRESET_CHANNELS];
 static u8 high[EQ_CV_INPUTS];
-static u32 turn_gain[TURN_FADE_FRAMES + 1]; /* Q30: sin^2, the fade-in's gain through a turn */
+static u32 sine[SINE_STEPS + 1];  /* Q30 sin(pi/2 i/SINE_STEPS) */
+/* sin^2 at a Q16 phase of a quarter turn, Q30: the fade-in's gain. */
+static u32 fade_in_gain(u32 phase)
+{
+    u32 i = phase >> 8, f = phase & 0xffu;
+    u32 s = i >= SINE_STEPS ? sine[SINE_STEPS] : sine[i] + (u32)(((u64)(sine[i + 1] - sine[i]) * f) >> 8);
+    return (u32)(((u64)s * s) >> 30);
+}
 
 
 static inline s64 playhead_get(u32 c)
@@ -142,11 +154,20 @@ static void turn_start(struct voice *v, const struct direction_table *t, u32 c, 
 {
     u32 zone = REG32(VOICE_END + c * 4u) & (ZONES - 1u);
     const struct turn_zone *z = &t->zone[c][zone];
-    if (!z->pcm[0] || REG32(VOICE_BASE + c * 4u) != z->base) return;
+    if (!t->fade[c] || !z->pcm[0] || REG32(VOICE_BASE + c * 4u) != z->base) return;
     v->turn_zone = (u8)zone;
     v->turn_down = v->down;
     v->turn_position = next;
-    v->turn_fade = TURN_FADE_FRAMES;
+    v->turn_step = PHASE_ONE / t->fade[c];
+    v->turn_phase = 0;
+}
+
+/* A jump round the loop: crossfaded like a turn when the channel has a
+ * Turn XFade, else spliced. */
+static void wrap(struct voice *v, const struct direction_table *t, u32 c, s64 next)
+{
+    turn_start(v, t, c, next);
+    if (!v->turn_step) v->splice = 1;
 }
 
 /* One channel's frame; returns whether its loop is taken from the stage. */
@@ -159,11 +180,11 @@ static u32 channel_frame(u32 c, s32 *mix, const s32 *steps, const struct directi
      * between frames (a load, a setting off and on, stock's own changes
      * to the voice), is taken up where it is, playing forward. */
     if (v->state == VOICE_IDLE) {
-        if (t->loop[c] == LOOP_DIRECTION_FORWARD || BYTE(VOICE_ENDED + c) == VOICE_ENDED_YES) return 0;
+        if ((t->loop[c] == LOOP_DIRECTION_FORWARD && !t->fade[c]) || BYTE(VOICE_ENDED + c) == VOICE_ENDED_YES) return 0;
         memset(v, 0, sizeof(*v));
         v->state = VOICE_PLAYING;
     }
-    if (!v->reversed && t->loop[c] == LOOP_DIRECTION_FORWARD) { v->state = VOICE_IDLE; return 0; }
+    if (!v->reversed && t->loop[c] == LOOP_DIRECTION_FORWARD && !t->fade[c]) { v->state = VOICE_IDLE; return 0; }
     if (v->state == VOICE_PARKED) {
         mix[c] = 0;
         if (pair) mix[c + 1] = 0;
@@ -184,15 +205,16 @@ static u32 channel_frame(u32 c, s32 *mix, const s32 *steps, const struct directi
         if (pair) mix[c + 1] = spliced(v, 1, mix[c + 1]);
     }
     v->splice = 0;
-    if (v->turn_fade) {
+    if (v->turn_step) {
         const struct turn_zone *z = &t->zone[c][v->turn_zone];
-        u32 g = turn_gain[TURN_FADE_FRAMES + 1u - v->turn_fade], h = (1u << 30) - g;
+        v->turn_phase += v->turn_step;
+        u32 g = fade_in_gain(v->turn_phase), h = (1u << 30) - g;
         if (!grains) {
             mix[c] = saturate(((s64)mix[c] * g + (s64)buffer_read(z->pcm[0], z->frames, v->turn_position) * h) >> 30);
             if (pair) mix[c + 1] = saturate(((s64)mix[c + 1] * g + (s64)buffer_read(z->pcm[1], z->frames, v->turn_position) * h) >> 30);
         }
         v->turn_position += v->turn_down ? -step : step;
-        v->turn_fade--;
+        if (v->turn_phase >= PHASE_ONE) v->turn_step = 0;
     }
     if (v->fade) {
         s64 g = ((s64)--v->fade << 31) / v->fade_frames;
@@ -214,10 +236,10 @@ static u32 channel_frame(u32 c, s32 *mix, const s32 *steps, const struct directi
         s32 round = t->loop[c] == LOOP_DIRECTION_PING_PONG ? 0 : (t->loop[c] == LOOP_DIRECTION_FORWARD) == !v->reversed ? 1 : -1;
         s64 low = frames_q32(loop), high_ = frames_q32(turn), length = high_ - low;
         if (v->inside && velocity > 0 && next >= high_) {
-            if (round > 0) { next -= length; v->splice = 1; }
+            if (round > 0) { wrap(v, t, c, next); next -= length; }
             else { turn_start(v, t, c, next); next = 2 * high_ - next; v->down ^= 1; }
         } else if (v->inside && velocity < 0 && next < low) {
-            if (round < 0) { next += length; v->splice = 1; }
+            if (round < 0) { wrap(v, t, c, next); next += length; }
             else { turn_start(v, t, c, next); next = 2 * low - next; v->down ^= 1; }
         }
         if (v->inside && next < low) next = low;     /* a step longer than the loop */
@@ -281,7 +303,8 @@ void direction_foreground(void)
         s32 input = eq_cv_input(direction_reverse_input[c] + EQ_CV_SOURCE_OFF, c);
         t->input[c] = input < 0 ? INPUT_NONE : (u8)input;
         t->loop[c] = direction_loop[c] < LOOP_DIRECTIONS ? direction_loop[c] : LOOP_DIRECTION_FORWARD;
-        if (input < 0 && t->loop[c] == LOOP_DIRECTION_FORWARD) continue;
+        t->fade[c] = (u16)((direction_turn_fade[c] <= TURN_FADE_MS_MAX ? direction_turn_fade[c] : TURN_FADE_MS_MAX) * FRAMES_PER_MS);
+        if (input < 0 && t->loop[c] == LOOP_DIRECTION_FORWARD && !t->fade[c]) continue;
         t->on[c] = 1;
         t->pair[c] = c + 1 < PRESET_CHANNELS && channel_record(c + 1)[CHANNEL_MODE] == CHANNEL_MODE_STEREO_RIGHT;
         any = 1;
@@ -315,16 +338,14 @@ void direction_foreground(void)
 
 void direction_init(void)
 {
-    /* sin^2 of a quarter turn in TURN_FADE_FRAMES steps, Q30, by rotation
-     * (cos and sin of pi/2 / TURN_FADE_FRAMES, Q30). */
-    s64 x = 1u << 30, y = 0, co = 1073718826, si = 7027574;
-    for (u32 i = 0; i <= TURN_FADE_FRAMES; ++i) {
-        s64 sq = (y * y) >> 30;
-        turn_gain[i] = (u32)(sq < 0 ? 0 : sq > (1 << 30) ? (1 << 30) : sq);
+    /* sin(pi/2 i/256) by rotation in Q30, as Time Lock's table. */
+    s64 co = 1073721611, si = 6588356, x = 1 << 30, y = 0;
+    for (u32 i = 0; i <= SINE_STEPS; ++i) {
+        sine[i] = (u32)(y < 0 ? 0 : y > (1 << 30) ? (1 << 30) : y);
         s64 nx = (x * co - y * si) >> 30, ny = (x * si + y * co) >> 30;
         x = nx; y = ny;
     }
-    turn_gain[TURN_FADE_FRAMES] = 1u << 30;
+    sine[SINE_STEPS] = 1u << 30;
     memset(tables, 0, sizeof(tables));
     memset(voices, 0, sizeof(voices));
     live = 0; active = 0;

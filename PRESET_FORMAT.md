@@ -23,7 +23,7 @@ integers, except frequencies, which may have two decimals.
 | `GrainCV<c>` | source amount ×8: size, overlap, spray, detune, slide, scan, shape, pan |
 | `TimeLock<c>` | on [tempo speed input pulses]: on is 1 for Time Lock on; the rest, written when any is set, as below |
 | `TimeLock<c>Z<z>` | beats: the zone's loop length in beats, 1–128 (written only when set; without the line, Auto) |
-| `Direction<c>` | reverse loop: the Reverse CV source and the loop's direction; written when either is set |
+| `Direction<c>` | reverse loop [fade]: the Reverse CV source, the loop's direction and the turn crossfade; written when any is set |
 | `MixFX<n>` | 16 bytes, 0–255, of the mix effect settings from byte 16(n−1), as below; written when any is not 0 |
 
 Add `Z<z>` (for example `EQ1Z2`, `FILTR1Z2`) for a zone with its own EQ or
@@ -46,7 +46,8 @@ Units:
   Pulses: the CV clock's pulses a beat, 0 for 4. Absent numbers are 0, and
   input −4.
 - Direction reverse: the Reverse CV source, as CV source (−4 Off). Loop:
-  0 Forward, 1 Backward, 2 Ping-pong.
+  0 Forward, 1 Backward, 2 Ping-pong. Fade: ms, 0–100, 0 for none; absent
+  is 0.
 
 Mix effect bytes (signed values as 0–255, two's complement). All zero, or
 no `MixFX` lines, means the defaults.
@@ -92,5 +93,5 @@ without the `TimeLock` lines.
   Grain1 : 1 800 400 20 0 0 25 50 100 0 0 -60
   TimeLock1 : 1 3 0 -4 0
   TimeLock2Z1 : 8
-  Direction3 : -3 2
+  Direction3 : -3 2 5
 ```
