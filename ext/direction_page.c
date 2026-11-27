@@ -139,13 +139,14 @@ enum { S_INPUT, S_SMOOTH, S_OFFSET, S_SCALE, S_FIELDS };
 static const char *const s_titles[S_FIELDS] = {"Scrub CV", "Scrub Smooth", "Scrub Offset", "Scrub Scale"};
 static const s32 s_rows[S_FIELDS] = {ROW_1_Y, ROW_1_Y, ROW_2_Y, ROW_2_Y};
 static s32 scale_of(u32 c) { return direction_scrub_scale[c] + SCRUB_SCALE_DEFAULT; }
+static s32 offset_of(u32 c) { return direction_scrub_offset[c] + SCRUB_OFFSET_DEFAULT; }
 
 static void s_value(char *out, u32 c, u32 f)
 {
     if (f == S_INPUT) input_text(out, c, direction_scrub_input[c]);
     else if (f == S_SMOOTH) ms_text(out, direction_scrub_smooth[c]);
     else if (f == S_OFFSET) {
-        s32 o = direction_scrub_offset[c], m = o < 0 ? -o : o;
+        s32 o = offset_of(c), m = o < 0 ? -o : o;
         sprintf(out, "%c%d.%d%%", o < 0 ? '-' : '+', m / 10, m % 10);
     } else sprintf(out, "%c%d%%", scale_of(c) < 0 ? '-' : '+', scale_of(c) < 0 ? -scale_of(c) : scale_of(c));
 }
@@ -218,7 +219,7 @@ static void s_step(u32 channel, u32 field, s32 delta)
     else if (field == S_SMOOTH)
         direction_scrub_smooth[channel] = (u8)clamp(panel_step(direction_scrub_smooth[channel], delta, SMOOTH_COARSE, 0), 0, SCRUB_SMOOTH_MS_MAX);
     else if (field == S_OFFSET)
-        direction_scrub_offset[channel] = (s16)clamp(panel_step(direction_scrub_offset[channel], delta, OFFSET_COARSE, 0), -SCRUB_OFFSET_MAX, SCRUB_OFFSET_MAX);
+        direction_scrub_offset[channel] = (s16)(clamp(panel_step(offset_of(channel), delta, OFFSET_COARSE, 0), -SCRUB_OFFSET_MAX, SCRUB_OFFSET_MAX) - SCRUB_OFFSET_DEFAULT);
     else if (field == S_SCALE)
         direction_scrub_scale[channel] = (s16)(clamp(panel_step(scale_of(channel), delta, SCALE_COARSE, 0), -SCRUB_SCALE_MAX, SCRUB_SCALE_MAX) - SCRUB_SCALE_DEFAULT);
     else return;
@@ -229,13 +230,13 @@ static void s_position(u32 channel, u32 field, u32 q16)
 {
     if (field == S_INPUT) direction_scrub_input[channel] = (u8)linear(0, INPUTS, q16);
     else if (field == S_SMOOTH) direction_scrub_smooth[channel] = (u8)linear(0, SCRUB_SMOOTH_MS_MAX, q16);
-    else if (field == S_OFFSET) direction_scrub_offset[channel] = (s16)linear(-SCRUB_OFFSET_MAX, SCRUB_OFFSET_MAX, q16);
+    else if (field == S_OFFSET) direction_scrub_offset[channel] = (s16)(linear(-SCRUB_OFFSET_MAX, SCRUB_OFFSET_MAX, q16) - SCRUB_OFFSET_DEFAULT);
     else if (field == S_SCALE) direction_scrub_scale[channel] = (s16)(linear(-SCRUB_SCALE_MAX, SCRUB_SCALE_MAX, q16) - SCRUB_SCALE_DEFAULT);
     else return;
     ++own_revision;
 }
 
-/* Hold ENTER: Off, Off, 0%, 100%. */
+/* Hold ENTER: Off, Off, -50%, +50%. */
 static u32 s_hold(u32 channel, u32 field)
 {
     if (field == S_INPUT && direction_scrub_input[channel]) direction_scrub_input[channel] = 0;

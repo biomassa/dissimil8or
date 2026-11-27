@@ -129,12 +129,14 @@ enum { REVERSE_MODE_NOTE, REVERSE_MODE_LIVE, REVERSE_MODES };
  * minus EQ_CV_SOURCE_OFF (0: none, the note plays as usual), 0 to 5 V across
  * Sample Start to Sample End; and smoothing added to stock's, in ms (0: none).
  * Where the CV lands: Offset (0 V's place, tenths of a percent of the zone)
- * plus Scale (the share of the zone 5 V sweeps, percent; kept as its
- * offset from 100 so zero is the default), wrapped round the zone. */
+ * plus Scale (the share of the zone 5 V sweeps, percent), wrapped round the
+ * zone; both kept as their offsets from the defaults (-50%, +50%: -5 to
+ * +5 V sweeps the zone once), so zero is the default. */
 #define SCRUB_SMOOTH_MS_MAX 100
 #define SCRUB_OFFSET_MAX    1000    /* +-100.0% */
 #define SCRUB_SCALE_MAX     200     /* +-200% */
-#define SCRUB_SCALE_DEFAULT 100
+#define SCRUB_SCALE_DEFAULT 50
+#define SCRUB_OFFSET_DEFAULT (-500)
 #define EXTRAS_EXTENSION_BYTES 256u
 #define EXTRAS_EXTENSION_LINE  16u   /* bytes on a MixFX<n> line */
 struct extras { struct eq_value channels[8], zones[8][8]; struct grain_settings grain[8];
@@ -169,6 +171,7 @@ const struct extras *preset_extras_slot(u32 index);
 #define direction_scrub_smooth patch_live.scrub_smooth
 #define direction_scrub_offset patch_live.scrub_offset
 #define direction_scrub_scale patch_live.scrub_scale  /* offset from SCRUB_SCALE_DEFAULT */
+/* direction_scrub_offset: offset from SCRUB_OFFSET_DEFAULT */
 void eq_coefficients(const struct eq_value *value, s32 out[5][5]);
 /* A band's gain limit for its shape, and every gain brought inside it. */
 s32 eq_gain_limit(const struct eq_value *value, u32 band);

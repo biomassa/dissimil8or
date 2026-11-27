@@ -532,7 +532,7 @@ void direction_foreground(void)
         t->scrub[c] = scrub < 0 ? INPUT_NONE : (u8)scrub;
         t->smooth[c] = smooth ? (1u << 16) / (smooth * FRAMES_PER_MS) : 1u << 16;
         /* Offset in tenths of a percent, Scale in percent, as Q16 of the zone. */
-        t->scrub_offset[c] = (s32)direction_scrub_offset[c] * 65536 / SCRUB_OFFSET_MAX;
+        t->scrub_offset[c] = ((s32)direction_scrub_offset[c] + SCRUB_OFFSET_DEFAULT) * 65536 / SCRUB_OFFSET_MAX;
         t->scrub_scale[c] = ((s32)direction_scrub_scale[c] + SCRUB_SCALE_DEFAULT) * 65536 / 100;
         if (input < 0 && scrub < 0 && t->loop[c] == LOOP_DIRECTION_FORWARD && !t->fade[c]) continue;
         t->on[c] = 1;
