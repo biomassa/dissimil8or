@@ -126,8 +126,9 @@ enum { LOOP_DIRECTION_FORWARD, LOOP_DIRECTION_BACKWARD, LOOP_DIRECTION_PING_PONG
 #define TURN_FADE_MS_MAX 100
 enum { REVERSE_MODE_NOTE, REVERSE_MODE_LIVE, REVERSE_MODES };
 /* Scrub, per channel: the CV input that sets the playhead as its selector
- * minus EQ_CV_SOURCE_OFF (0: none, the note plays as usual), 0 to 5 V across
- * Sample Start to Sample End; and smoothing added to stock's, in ms (0: none).
+ * minus EQ_CV_SOURCE_OFF (0: none, the note plays as usual); and smoothing
+ * added to stock's, in ms (0: none; the CV's smallest steps still settle,
+ * ext/direction.c).
  * Where the CV lands: Offset (0 V's place, tenths of a percent of the zone)
  * plus Scale (the share of the zone 5 V sweeps, percent), wrapped round the
  * zone; both kept as their offsets from the defaults (-50%, +50%: -5 to

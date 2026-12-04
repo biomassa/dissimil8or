@@ -68,9 +68,11 @@ struct direction_table {
     u8 live[PRESET_CHANNELS];       /* Reverse CV acts throughout the note */
     u8 scrub[PRESET_CHANNELS];      /* the Scrub CV input, or INPUT_NONE */
     u8 timelock[PRESET_CHANNELS];   /* Time Lock plays it: only Reverse CV applies (timelock_channel) */
-    u32 smooth[PRESET_CHANNELS];    /* Q16: the Scrub position's share of the way to the CV a frame */
+    u32 smooth[PRESET_CHANNELS];    /* Q16: the Scrub position's share of the way to the CV a frame; 0: Smooth Off */
     s32 scrub_offset[PRESET_CHANNELS]; /* Q16 of the zone: where 0 V lands */
     s32 scrub_scale[PRESET_CHANNELS];  /* Q16 of the zone 5 V (32768 counts) moves */
+    s32 scrub_dead[PRESET_CHANNELS];   /* Q32 of the zone SCRUB_DEAD_COUNTS move */
+    s32 scrub_jump[PRESET_CHANNELS];   /* and SCRUB_JUMP_COUNTS */
     struct turn_zone zone[PRESET_CHANNELS][ZONES];
 };
 static struct direction_table tables[2];
@@ -87,8 +89,11 @@ struct voice {
     u32 turn_phase, turn_step;        /* Q16 through a turn's crossfade; a zero step: none */
     u8 turn_zone, turn_down;          /* its zone, and the way the note was going */
     s64 turn_position;                /* Q32: where that way reads now */
-    s64 scrub_position;               /* Q32 of the zone, unwrapped: where Scrub sends the voice, smoothed */
+    s64 scrub_follow;                 /* Q32 of the zone, unwrapped: the CV's place, its small steps settled */
+    s64 scrub_position;               /* and after Smooth: where Scrub sends the voice */
+    s64 scrub_speed;                  /* Q32 frames a frame: the position's last move short of a jump */
     u8 scrub_ready;                   /* scrub_position holds a place */
+    u8 scrub_stepped;                 /* the last frame's CV change was SCRUB_JUMP_COUNTS or more */
 };
 static struct voice voices[PRESET_CHANNELS];
 static u8 high[EQ_CV_INPUTS];
@@ -197,14 +202,26 @@ static void wrap(struct voice *v, const struct direction_table *t, u32 c, s64 ne
     if (!v->turn_step) v->splice = 1;
 }
 
-/* Scrub: the CV sets the playhead, LoTrim's voltage at Sample Start to
- * HiTrm's at Sample End (EDGE_FRAMES short of it, so stock never ends the
- * note), held at the ends beyond them. The voice is
- * moved by its step: the stage adds patch_step_override in place of the
- * pitch's, so stock reads there and picks its anti-aliasing for that speed.
- * A move too far for a step is a write. Returns whether the channel is
+/* Scrub: the CV sets the playhead at Offset + CV x Scale of the zone,
+ * wrapped round it (Sample Start to EDGE_FRAMES short of Sample End, so
+ * stock never ends the note). The short way round, a CV change within
+ * SCRUB_DEAD_COUNTS (the CV's own steps) settles over SCRUB_SETTLE_MS, so
+ * slow scrubs move evenly, and a larger one passes at once, less that much;
+ * Smooth (one pole) follows. The voice is moved by its step: the stage adds
+ * patch_step_override in place of the pitch's, so stock reads there and
+ * picks its anti-aliasing for that speed. A move past SCRUB_STEP_LIMIT is a
+ * write a step short of the target, stepping at the limit. A jump (the
+ * voice's way to the target differs from the position's own move by more
+ * than the limit: round the seam, a zone switch; or, with Smooth Off, a CV
+ * change of SCRUB_JUMP_COUNTS in a frame after one without, moving past the
+ * limit) is a write stepping at the speed before it, and the output splices
+ * across it as Direction's jumps do. Returns whether the channel is
  * scrubbed this frame (its loop taken from the stage, its step replaced). */
 #define SCRUB_STEP_LIMIT      ((s64)32 << 32) /* frames a frame moved by a step */
+#define SCRUB_DEAD_COUNTS     67              /* about four steps of a 12-bit CV (6553.6 counts a volt) */
+#define SCRUB_SETTLE_MS       5u              /* how long a change within them takes */
+#define SCRUB_JUMP_COUNTS     3277            /* 0.5 V in a frame: a step, not audio-rate CV */
+#define SCRUB_SETTLE          ((s64)(1u << 16) / (SCRUB_SETTLE_MS * FRAMES_PER_MS)) /* Q16 a frame */
 /* What the Scrub page shows: the CV and where it sends the voice. */
 static struct { s32 cv; u32 at; } scrub_shown[PRESET_CHANNELS];
 void direction_scrub_shown(u32 channel, s32 *cv, u32 *at)
@@ -212,10 +229,13 @@ void direction_scrub_shown(u32 channel, s32 *cv, u32 *at)
     *cv = scrub_shown[channel].cv; *at = scrub_shown[channel].at;
 }
 
-static u32 scrub_frame(u32 c, const struct direction_table *t, u32 triggers)
+static inline s64 magnitude(s64 x) { return x < 0 ? -x : x; }
+static inline s64 step_clamp(s64 x) { return x >= SCRUB_STEP_LIMIT ? SCRUB_STEP_LIMIT : x <= -SCRUB_STEP_LIMIT ? -SCRUB_STEP_LIMIT : x; }
+
+static u32 scrub_frame(u32 c, s32 *mix, const struct direction_table *t, u32 triggers)
 {
     struct voice *v = &voices[c];
-    u32 pair = t->pair[c];
+    u32 pair = t->pair[c], grains = grain_playing_channel() == c;
     if (!(triggers >> c & 1u)) { memset(v, 0, sizeof(*v)); v->state = VOICE_PLAYING; }
     if (v->state != VOICE_PLAYING) {
         if (BYTE(VOICE_ENDED + c) == VOICE_ENDED_YES) return 0;
@@ -224,24 +244,45 @@ static u32 scrub_frame(u32 c, const struct direction_table *t, u32 triggers)
     }
     u32 first = voice_frame(VOICE_START, c), end = voice_frame(VOICE_END, c);
     if (end <= first + 2 * EDGE_FRAMES) return 0;
-    /* Offset + CV x Scale, as a Q32 share of the zone, round the zone. The
-     * smoothing takes the short way round, so a wrap stays a jump. */
+    /* This frame's output, spliced if last frame jumped. */
+    if (!grains) {
+        mix[c] = spliced(v, 0, mix[c]);
+        if (pair) mix[c + 1] = spliced(v, 1, mix[c + 1]);
+    }
+    v->splice = 0;
+    /* Offset + CV x Scale, as a Q32 share of the zone, round the zone. */
     s32 cv = ((volatile s16 *)EQ_CV_SAMPLES)[t->scrub[c]];
     s64 share = ((s64)t->scrub_offset[c] << 16) + (((s64)cv * t->scrub_scale[c]) << 1);
-    if (!v->scrub_ready) { v->scrub_position = share; v->scrub_ready = 1; }
+    u32 started = !v->scrub_ready, span = end - EDGE_FRAMES - first, stepped = 0;
+    s32 moved = 0;                                     /* this frame's move, Q32 of the zone, short way */
+    if (started) { v->scrub_follow = v->scrub_position = share; v->scrub_ready = 1; }
     else {
-        s64 d = (s32)(u32)(share - v->scrub_position); /* the way round, within half the zone */
-        v->scrub_position += (d >> 16) * (s64)t->smooth[c];
+        s64 d = (s32)(u32)(share - v->scrub_follow);  /* the way round, within half the zone */
+        s64 dead = t->scrub_dead[c], settle = (dead * SCRUB_SETTLE) >> 16;
+        stepped = d >= t->scrub_jump[c] || d <= -t->scrub_jump[c];
+        v->scrub_follow += d > dead ? d - dead + settle : d < -dead ? d + dead - settle : (d * SCRUB_SETTLE) >> 16;
+        s64 e = (s32)(u32)(v->scrub_follow - v->scrub_position);
+        moved = (s32)(t->smooth[c] ? (e * (s64)t->smooth[c]) >> 16 : e);
+        v->scrub_position += moved;
     }
     u32 at = (u32)v->scrub_position;                   /* wrapped: 0 .. 1 of the zone, Q32 */
-    s64 target = frames_q32(first) + (s64)((u64)(end - EDGE_FRAMES - first) * at);
+    s64 target = frames_q32(first) + (s64)((u64)span * at);
     scrub_shown[c].cv = cv; scrub_shown[c].at = at;
-    s64 p = playhead_get(c), move = target - p;
-    s32 step = 0;
-    if (move < SCRUB_STEP_LIMIT && move > -SCRUB_STEP_LIMIT) step = (s32)(move >> (32u - AUDIO_STEP_SHIFT));
-    else {
-        playhead_set(c, target);
-        if (pair) playhead_set(c + 1, target);
+    /* The speed the position moved at, and the voice's way to the target:
+     * they differ at a jump (round the seam, a zone switch). A note's first
+     * frame moves from Sample Start, enveloped silent, unspliced. */
+    s64 speed = (s64)moved * span, p = playhead_get(c), move = target - p;
+    u32 jump = started || magnitude(move - speed) > SCRUB_STEP_LIMIT
+            || (!t->smooth[c] && stepped && !v->scrub_stepped && magnitude(speed) > SCRUB_STEP_LIMIT);
+    v->scrub_stepped = (u8)stepped;
+    if (!jump) v->scrub_speed = speed;
+    speed = step_clamp(jump ? v->scrub_speed : move);
+    s32 step = (s32)(speed >> (32u - AUDIO_STEP_SHIFT));
+    if (jump || speed != move) {
+        s64 at_write = target - ((s64)step << (32u - AUDIO_STEP_SHIFT));
+        playhead_set(c, at_write);
+        if (pair) playhead_set(c + 1, at_write);
+        v->splice = (u8)(jump && !started);
     }
     patch_step_override[c] = step;
     patch_step_override_mask[c] = -1;
@@ -424,7 +465,7 @@ void direction_frame(s32 *mix, const s32 *steps)
         if (t->timelock[c]) {
             if (timelock_channel(c, mix, steps, t, triggers, looping)) unloop |= lanes;
         } else if (t->scrub[c] != INPUT_NONE) {
-            if (scrub_frame(c, t, triggers)) { unloop |= lanes; scrubbed |= lanes; }
+            if (scrub_frame(c, mix, t, triggers)) { unloop |= lanes; scrubbed |= lanes; }
         } else if (channel_frame(c, mix, steps, t, triggers, looping)) unloop |= lanes;
     }
     patch_stage_unloop[STAGE_LOOPING] = (u8)unloop;
@@ -532,10 +573,13 @@ void direction_foreground(void)
         s32 scrub = eq_cv_input(direction_scrub_input[c] + EQ_CV_SOURCE_OFF, c);
         u32 smooth = direction_scrub_smooth[c] <= SCRUB_SMOOTH_MS_MAX ? direction_scrub_smooth[c] : SCRUB_SMOOTH_MS_MAX;
         t->scrub[c] = scrub < 0 ? INPUT_NONE : (u8)scrub;
-        t->smooth[c] = smooth ? (1u << 16) / (smooth * FRAMES_PER_MS) : 1u << 16;
+        t->smooth[c] = smooth ? (1u << 16) / (smooth * FRAMES_PER_MS) : 0;
         /* Offset in tenths of a percent, Scale in percent, as Q16 of the zone. */
         t->scrub_offset[c] = ((s32)direction_scrub_offset[c] + SCRUB_OFFSET_DEFAULT) * 65536 / SCRUB_OFFSET_MAX;
         t->scrub_scale[c] = ((s32)direction_scrub_scale[c] + SCRUB_SCALE_DEFAULT) * 65536 / 100;
+        s32 reach = 2 * (t->scrub_scale[c] < 0 ? -t->scrub_scale[c] : t->scrub_scale[c]); /* Q32 of the zone a count moves */
+        t->scrub_dead[c] = SCRUB_DEAD_COUNTS * reach;
+        t->scrub_jump[c] = SCRUB_JUMP_COUNTS * reach;
         if (input < 0 && scrub < 0 && t->loop[c] == LOOP_DIRECTION_FORWARD && !t->fade[c]) continue;
         t->on[c] = 1;
         any = 1;

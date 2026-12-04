@@ -22,13 +22,16 @@ Patch: fixes. The version is shown in the patcher and under
   Backward and Ping-Pong loops, turning with Turn XFade.
 - Scrub, a page after Direction: a CV input sets the playhead, at Offset
   plus the CV times Scale across the zone, wrapping round at the ends, with
-  optional smoothing. The page shows the incoming CV in volts and where it
+  optional smoothing. The CV's smallest steps always settle, so slow scrubs
+  through long samples play evenly; jumps (a wrap round the zone, a CV step)
+  are smoothed over like a loop's, and fast scrubs keep the anti-aliasing
+  for their speed. The page shows the incoming CV in volts and where it
   lands.
   Rossum's Pitch and Loop pages say on the top line when Scrub ignores them.
 - `Mutate` steps through the new pages before EQ: Mutate, Direction, Scrub,
   EQ, EQ CV.
 - Presets: `ExtrasFormat 4` adds `Direction<c>` and `Scrub<c>` lines. Earlier releases
-  load these presets without the Direction settings and drop them on save.
+  load these presets without the Direction and Scrub settings and drop them on save.
 
 ### Changed
 
