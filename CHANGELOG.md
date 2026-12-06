@@ -22,8 +22,8 @@ Patch: fixes. The version is shown in the patcher and under
   Backward and Ping-Pong loops, turning with Turn XFade.
 - Scrub, a page after Direction: a CV input sets the playhead, at Offset
   plus the CV times Scale across the zone, wrapping round at the ends, with
-  optional smoothing. The CV's smallest steps always settle, so slow scrubs
-  through long samples play evenly; jumps (a wrap round the zone, a CV step)
+  optional smoothing. The CV is always smoothed over at least 1 ms and its
+  smallest steps settle, so slow scrubs through long samples play evenly; jumps (a wrap round the zone, a CV step)
   are smoothed over like a loop's, and fast scrubs keep the anti-aliasing
   for their speed. The page shows the incoming CV in volts and where it
   lands.

@@ -68,11 +68,11 @@ struct direction_table {
     u8 live[PRESET_CHANNELS];       /* Reverse CV acts throughout the note */
     u8 scrub[PRESET_CHANNELS];      /* the Scrub CV input, or INPUT_NONE */
     u8 timelock[PRESET_CHANNELS];   /* Time Lock plays it: only Reverse CV applies (timelock_channel) */
-    u32 smooth[PRESET_CHANNELS];    /* Q16: the Scrub position's share of the way to the CV a frame; 0: Smooth Off */
+    u32 smooth[PRESET_CHANNELS];    /* Q16: the Scrub position's share of the way to the CV a frame (Off: SCRUB_SMOOTH_MIN_MS) */
     s32 scrub_offset[PRESET_CHANNELS]; /* Q16 of the zone: where 0 V lands */
     s32 scrub_scale[PRESET_CHANNELS];  /* Q16 of the zone 5 V (32768 counts) moves */
     s32 scrub_dead[PRESET_CHANNELS];   /* Q32 of the zone SCRUB_DEAD_COUNTS move */
-    s32 scrub_jump[PRESET_CHANNELS];   /* and SCRUB_JUMP_COUNTS */
+    s32 scrub_jump[PRESET_CHANNELS];   /* and SCRUB_JUMP_COUNTS; 0: no jumps (Smooth set) */
     struct turn_zone zone[PRESET_CHANNELS][ZONES];
 };
 static struct direction_table tables[2];
@@ -221,6 +221,7 @@ static void wrap(struct voice *v, const struct direction_table *t, u32 c, s64 ne
 #define SCRUB_DEAD_COUNTS     67              /* about four steps of a 12-bit CV (6553.6 counts a volt) */
 #define SCRUB_SETTLE_MS       5u              /* how long a change within them takes */
 #define SCRUB_JUMP_COUNTS     3277            /* 0.5 V in a frame: a step, not audio-rate CV */
+#define SCRUB_SMOOTH_MIN_MS   1u              /* Smooth Off still smooths this much: the CV's noise is a code or two every frame */
 #define SCRUB_SETTLE          ((s64)(1u << 16) / (SCRUB_SETTLE_MS * FRAMES_PER_MS)) /* Q16 a frame */
 /* What the Scrub page shows: the CV and where it sends the voice. */
 static struct { s32 cv; u32 at; } scrub_shown[PRESET_CHANNELS];
@@ -253,16 +254,17 @@ static u32 scrub_frame(u32 c, s32 *mix, const struct direction_table *t, u32 tri
     /* Offset + CV x Scale, as a Q32 share of the zone, round the zone. */
     s32 cv = ((volatile s16 *)EQ_CV_SAMPLES)[t->scrub[c]];
     s64 share = ((s64)t->scrub_offset[c] << 16) + (((s64)cv * t->scrub_scale[c]) << 1);
-    u32 started = !v->scrub_ready, span = end - EDGE_FRAMES - first, stepped = 0;
+    u32 started = !v->scrub_ready, span = end - EDGE_FRAMES - first, stepped = 0, snap = 0;
     s32 moved = 0;                                     /* this frame's move, Q32 of the zone, short way */
     if (started) { v->scrub_follow = v->scrub_position = share; v->scrub_ready = 1; }
     else {
         s64 d = (s32)(u32)(share - v->scrub_follow);  /* the way round, within half the zone */
         s64 dead = t->scrub_dead[c], settle = (dead * SCRUB_SETTLE) >> 16;
-        stepped = d >= t->scrub_jump[c] || d <= -t->scrub_jump[c];
+        stepped = t->scrub_jump[c] && (d >= t->scrub_jump[c] || d <= -t->scrub_jump[c]);
         v->scrub_follow += d > dead ? d - dead + settle : d < -dead ? d + dead - settle : (d * SCRUB_SETTLE) >> 16;
         s64 e = (s32)(u32)(v->scrub_follow - v->scrub_position);
-        moved = (s32)(t->smooth[c] ? (e * (s64)t->smooth[c]) >> 16 : e);
+        snap = stepped && !v->scrub_stepped;          /* Smooth Off: a step lands at once, spliced if far */
+        moved = (s32)(snap ? e : (e * (s64)t->smooth[c]) >> 16);
         v->scrub_position += moved;
     }
     u32 at = (u32)v->scrub_position;                   /* wrapped: 0 .. 1 of the zone, Q32 */
@@ -273,7 +275,7 @@ static u32 scrub_frame(u32 c, s32 *mix, const struct direction_table *t, u32 tri
      * frame moves from Sample Start, enveloped silent, unspliced. */
     s64 speed = (s64)moved * span, p = playhead_get(c), move = target - p;
     u32 jump = started || magnitude(move - speed) > SCRUB_STEP_LIMIT
-            || (!t->smooth[c] && stepped && !v->scrub_stepped && magnitude(speed) > SCRUB_STEP_LIMIT);
+            || (snap && magnitude(speed) > SCRUB_STEP_LIMIT);
     v->scrub_stepped = (u8)stepped;
     if (!jump) v->scrub_speed = speed;
     speed = step_clamp(jump ? v->scrub_speed : move);
@@ -573,13 +575,13 @@ void direction_foreground(void)
         s32 scrub = eq_cv_input(direction_scrub_input[c] + EQ_CV_SOURCE_OFF, c);
         u32 smooth = direction_scrub_smooth[c] <= SCRUB_SMOOTH_MS_MAX ? direction_scrub_smooth[c] : SCRUB_SMOOTH_MS_MAX;
         t->scrub[c] = scrub < 0 ? INPUT_NONE : (u8)scrub;
-        t->smooth[c] = smooth ? (1u << 16) / (smooth * FRAMES_PER_MS) : 0;
+        t->smooth[c] = (1u << 16) / ((smooth ? smooth : SCRUB_SMOOTH_MIN_MS) * FRAMES_PER_MS);
         /* Offset in tenths of a percent, Scale in percent, as Q16 of the zone. */
         t->scrub_offset[c] = ((s32)direction_scrub_offset[c] + SCRUB_OFFSET_DEFAULT) * 65536 / SCRUB_OFFSET_MAX;
         t->scrub_scale[c] = ((s32)direction_scrub_scale[c] + SCRUB_SCALE_DEFAULT) * 65536 / 100;
         s32 reach = 2 * (t->scrub_scale[c] < 0 ? -t->scrub_scale[c] : t->scrub_scale[c]); /* Q32 of the zone a count moves */
         t->scrub_dead[c] = SCRUB_DEAD_COUNTS * reach;
-        t->scrub_jump[c] = SCRUB_JUMP_COUNTS * reach;
+        t->scrub_jump[c] = smooth ? 0 : SCRUB_JUMP_COUNTS * reach;
         if (input < 0 && scrub < 0 && t->loop[c] == LOOP_DIRECTION_FORWARD && !t->fade[c]) continue;
         t->on[c] = 1;
         any = 1;
