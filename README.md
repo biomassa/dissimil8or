@@ -5,7 +5,12 @@ An unofficial firmware extension for the Rossum Electro-Music Assimil8or.
 New features added by me:
 
 * Ping-pong and backward loop directions.
+* Reverse CV: a CV input reverses a note as it starts. Reversed notes mirror everything, loops included.
+* Reverse Mode Live: the note follows the CV throughout, turning where it is.
+* Turn XFade: a crossfade on each turn or loop wrap, Off to 100 ms.
+* Time Lock plays reversed, keeping its tempo.
 * Scrub mode: direct control over the playhead by an incoming CV.
+* Presets keep the Direction and Scrub settings.
 
 Features added by the [Tallent Edition](https://github.com/brandon-tallent/assimil8or-extended-firmware) by Brandon Tallent:
 
