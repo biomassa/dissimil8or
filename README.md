@@ -1,17 +1,22 @@
 # dissimil8or
 
-An unofficial firmware extension for the Rossum Electro-Music Assimil8or, based on the
-[Tallent Edition](https://github.com/brandon-tallent/assimil8or-extended-firmware) by Brandon Tallent:
+An unofficial firmware extension for the Rossum Electro-Music Assimil8or.
+
+New features added by me:
+
+* Ping-pong and backward loop directions.
+* Scrub mode: direct control over the playhead by an incoming CV.
+
+Features added by the [Tallent Edition](https://github.com/brandon-tallent/assimil8or-extended-firmware) by Brandon Tallent:
 
 * A three-band EQ and high-pass filter on every channel, with an EQ of its own for any zone and CV control of every band.
 * A multimode filter on every channel, or on any zone alone: low-pass, band-pass, high-pass and notch at 12 or 24 dB per octave, band stop and a dual low-pass/band-pass, with resonance and CV control of cutoff, resonance, the type's extra setting and the type.
 * Grain mode: a channel or stereo pair plays its sample as up to eight overlapping grains, for stretching, freezing and scattering, with CV control of eight parameters.
 * Time Lock: change a drum loop's pitch without changing its timing. The tempo source is set per channel: the loop's own tempo, a percentage of it or a CV clock. Channels 2–8 can use channel 1's setting.
-* Direction: reverse a note from a CV input as it starts, and play a loop backward or ping-pong. Reversed notes mirror everything, loops included.
 * Compressors: one on every channel and one on the mix outputs, with drive, makeup gain, parallel mix and a sidechain from another channel or the Sample input.
 * Reverb and delay sends on the mix outputs: reverb, gated reverb and chorus algorithms modeled on the Roland DEP-5, and a ping-pong delay synced to a channel's Time Lock tempo or a set BPM, with low and high cut on every repeat. Sends and effect settings take CV.
 * Resample: record a channel's own output straight into one of its zones.
-* Presets keep the EQ, filter, grain, Time Lock, Direction, compressor and effect settings, in files Rossum's software still loads.
+* Presets keep the EQ, filter, grain, Time Lock, compressor and effect settings, in files Rossum's software still loads.
 
 All original features remain, minus MIDI remote control and Locutus support. The new pages sit behind a second press of the Mutate, Pitch, Envelope, Phase Mod and Pan/Mix buttons, and Rossum's software can be loaded again at any time.
 
