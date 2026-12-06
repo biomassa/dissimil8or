@@ -12,3 +12,7 @@ __pycache__/
 *.o
 *.pdf
 /current-build/
+# Claude Code files.
+CLAUDE.md
+CLAUDE.local.md
+.claude/
