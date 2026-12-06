@@ -17,16 +17,21 @@ All original features remain. The new pages sit behind a second press of the Mut
 
 ## Installing
 
-1. Download **Assimil8or software v3.04** (`app-v304-260610.zip`) from the Downloads section of
-   [Rossum's Assimil8or page](https://www.rossum-electro.com/products/assimil8or/). There is no need to unzip it.
-2. Open the patcher, `dissimil8or-patcher.html`, and select that zip. `dissimil8or-<version>.zip` downloads automatically.
-3. Unzip it and copy `app` to the top level of your micro SD card.
-4. With the card in the front panel slot, use **Utilities > Load Software** and reboot as for any software update.
-5. Shortly after the restart the top line of the display reads `dissimil8or ready`.
+You need Rossum's **Assimil8or software v3.04** (`app-v304-260610.zip`) from the Downloads section of
+[Rossum's Assimil8or page](https://www.rossum-electro.com/products/assimil8or/). Don't unzip it.
 
-Your software file stays in your browser; nothing is uploaded. To use the patcher
-offline, click **Save this tool for offline use** on the page, then open the
-downloaded HTML file in a current browser.
+1. Download `dissimil8or-patcher.html` from [Releases](https://github.com/biomassa/dissimil8or/releases).
+2. Open it in a current browser (Chrome, Edge, Firefox or Safari):
+   - **Windows:** double-click the file, or right-click it and choose **Open with**.
+   - **macOS:** double-click the file, or right-click it and choose **Open With**.
+   - **Linux:** open it from the file manager, or run `xdg-open dissimil8or-patcher.html`.
+3. Select Rossum's zip. The patched file, `app`, downloads. If the browser saved it under another
+   name, such as `app (1)` or `app.txt`, rename it to `app`.
+4. Copy `app` to the top level of your micro SD card.
+5. With the card in the front panel slot, use **Utilities > Load Software** and reboot as for any software update.
+6. Shortly after the restart the top line of the display reads `dissimil8or ready`.
+
+The patcher works offline. Your file stays on your computer; nothing is uploaded.
 
 To go back, load Rossum's own `app` with **Utilities > Load Software**.
 

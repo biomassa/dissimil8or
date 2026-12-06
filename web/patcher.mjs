@@ -9,10 +9,10 @@ const EXTENSION_MAGIC = 'SQA8EXT1';
 const BRANCH_OPCODES = {b: 0xea, bl: 0xeb, beq: 0x0a};
 const BRANCH_PIPELINE_BYTES = 8;
 const BRANCH_OFFSET_BITS = 24;
-// Zip records (PKWARE APPNOTE): signatures and the fields read or written here.
+// Zip records (PKWARE APPNOTE): signatures and the fields read here.
 const ZIP_LOCAL = 0x04034b50, ZIP_CENTRAL = 0x02014b50, ZIP_END = 0x06054b50;
 const ZIP_LOCAL_BYTES = 30, ZIP_CENTRAL_BYTES = 46, ZIP_END_BYTES = 22;
-const ZIP_STORED = 0, ZIP_DEFLATED = 8, ZIP_VERSION = 20;
+const ZIP_STORED = 0, ZIP_DEFLATED = 8;
 
 function require(condition, message) {
   if (!condition) throw new Error(message);
@@ -188,36 +188,4 @@ export async function patchFirmware(file, bundle) {
       patch.result.extension_sha256 === await sha256(extension), 'The patched files failed verification.');
   }
   return {app, extension, buildId: id};
-}
-
-// A zip of stored files, for the download.
-export function zipFiles(files) {
-  const records = [], central = [];
-  let offset = 0;
-  for (const {name, data} of files) {
-    const nameBytes = new TextEncoder().encode(name), crc = crc32(data);
-    const local = new Uint8Array(ZIP_LOCAL_BYTES + nameBytes.length);
-    const view = new DataView(local.buffer);
-    view.setUint32(0, ZIP_LOCAL, true); view.setUint16(4, ZIP_VERSION, true); view.setUint16(8, ZIP_STORED, true);
-    view.setUint32(14, crc, true); view.setUint32(18, data.length, true); view.setUint32(22, data.length, true);
-    view.setUint16(26, nameBytes.length, true);
-    local.set(nameBytes, ZIP_LOCAL_BYTES);
-    const entry = new Uint8Array(ZIP_CENTRAL_BYTES + nameBytes.length);
-    const entryView = new DataView(entry.buffer);
-    entryView.setUint32(0, ZIP_CENTRAL, true); entryView.setUint16(4, ZIP_VERSION, true); entryView.setUint16(6, ZIP_VERSION, true);
-    entryView.setUint16(10, ZIP_STORED, true); entryView.setUint32(16, crc, true);
-    entryView.setUint32(20, data.length, true); entryView.setUint32(24, data.length, true);
-    entryView.setUint16(28, nameBytes.length, true); entryView.setUint32(42, offset, true);
-    entry.set(nameBytes, ZIP_CENTRAL_BYTES);
-    records.push(local, data); central.push(entry);
-    offset += local.length + data.length;
-  }
-  const directoryBytes = central.reduce((sum, entry) => sum + entry.length, 0);
-  const end = new Uint8Array(ZIP_END_BYTES), endView = new DataView(end.buffer);
-  endView.setUint32(0, ZIP_END, true); endView.setUint16(8, files.length, true); endView.setUint16(10, files.length, true);
-  endView.setUint32(12, directoryBytes, true); endView.setUint32(16, offset, true);
-  const zip = new Uint8Array(offset + directoryBytes + ZIP_END_BYTES);
-  let at = 0;
-  for (const piece of [...records, ...central, end]) { zip.set(piece, at); at += piece.length; }
-  return zip;
 }

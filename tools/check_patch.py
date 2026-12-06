@@ -15,10 +15,9 @@ from patcher import MAX_DOWNLOAD_BYTES, apply_patch, decode_patch, load_layout, 
 # Runs web/patcher.mjs as the page does and prints what it made.
 NODE_CHECK = """
 import {readFileSync} from 'node:fs';
-import {patchFirmware, sha256, zipFiles} from './web/patcher.mjs';
+import {patchFirmware, sha256} from './web/patcher.mjs';
 const [patch, layout, stock] = process.argv.slice(-3).map(path => readFileSync(path));
 const result = await patchFirmware(new Uint8Array(stock), {patch: JSON.parse(patch), layout: JSON.parse(layout)});
-zipFiles([{name: 'app', data: result.app}]);
 console.log(JSON.stringify({build_id: result.buildId, app: await sha256(result.app), extension: await sha256(result.extension)}));
 """
 

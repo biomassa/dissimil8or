@@ -1,4 +1,4 @@
-// patchFirmware and zipFiles are embedded alongside this UI when packaged.
+// patchFirmware is embedded alongside this UI when packaged.
 
 const input = document.querySelector('#firmware');
 const status = document.querySelector('#status');
@@ -20,12 +20,11 @@ input.addEventListener('change', async () => {
     if (file.size > MAX_PICK_BYTES) throw new Error('Choose Rossum’s Assimil8or v3.04 download: the zip, or the app file inside it.');
     const bundle = JSON.parse(document.querySelector('#firmware-data').textContent);
     const result = await patchFirmware(new Uint8Array(await file.arrayBuffer()), bundle);
-    const zip = zipFiles([{name: 'app', data: result.app}]);
-    outputUrl = URL.createObjectURL(new Blob([zip], {type: 'application/zip'}));
+    outputUrl = URL.createObjectURL(new Blob([result.app], {type: 'application/octet-stream'}));
     download.href = outputUrl;
     download.hidden = false;
     download.click();
-    status.textContent = 'Your software is ready. Unzip it and copy app to the top level of your micro SD card.';
+    status.textContent = 'Your software is ready. Copy app to the top level of your micro SD card.';
   } catch (error) {
     status.dataset.error = 'true';
     status.textContent = error instanceof Error ? error.message : 'Could not prepare the software. Please try again.';
