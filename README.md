@@ -15,15 +15,11 @@ An unofficial firmware extension for the Rossum Electro-Music Assimil8or, based 
 
 All original features remain. The new pages sit behind a second press of the Mutate, Pitch, Envelope, Phase Mod and Pan/Mix buttons, and Rossum's software can be loaded again at any time.
 
-See the [New Features Guide](https://brandon-tallent.github.io/assimil8or-extended-firmware/manual.html) for how everything works.
-
 ## Installing
-
-**[Open the firmware patcher](https://brandon-tallent.github.io/assimil8or-extended-firmware/)**
 
 1. Download **Assimil8or software v3.04** (`app-v304-260610.zip`) from the Downloads section of
    [Rossum's Assimil8or page](https://www.rossum-electro.com/products/assimil8or/). There is no need to unzip it.
-2. Open the patcher above and select that zip. `dissimil8or-<version>.zip` downloads automatically.
+2. Open the patcher, `dissimil8or-patcher.html`, and select that zip. `dissimil8or-<version>.zip` downloads automatically.
 3. Unzip it and copy `app` to the top level of your micro SD card.
 4. With the card in the front panel slot, use **Utilities > Load Software** and reboot as for any software update.
 5. Shortly after the restart the top line of the display reads `dissimil8or ready`.
@@ -42,8 +38,6 @@ The patcher shows the version at the top of the page. On the module, go to
 releases.
 
 [CHANGELOG.md](CHANGELOG.md) lists the changes in each release.
-[Releases](https://github.com/brandon-tallent/assimil8or-extended-firmware/releases)
-has the patcher for each release.
 
 Each release loads presets saved by earlier releases. A preset saved by a
 newer release can lose some settings in an older one. The changelog lists
