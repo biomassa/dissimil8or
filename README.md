@@ -13,7 +13,7 @@ An unofficial firmware extension for the Rossum Electro-Music Assimil8or, based 
 * Resample: record a channel's own output straight into one of its zones.
 * Presets keep the EQ, filter, grain, Time Lock, Direction, compressor and effect settings, in files Rossum's software still loads.
 
-All original features remain. The new pages sit behind a second press of the Mutate, Pitch, Envelope, Phase Mod and Pan/Mix buttons, and Rossum's software can be loaded again at any time.
+All original features remain, minus MIDI remote control and Locutus support. The new pages sit behind a second press of the Mutate, Pitch, Envelope, Phase Mod and Pan/Mix buttons, and Rossum's software can be loaded again at any time.
 
 ## Installing
 
