@@ -6,6 +6,8 @@ Patch: fixes. The version is shown in the patcher and under
 
 ## Unreleased
 
+## 0.1.0 — 2026-12-07
+
 ### Added
 
 - Direction, a page after EQ CV on `Mutate`: Reverse CV reverses a note
