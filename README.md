@@ -1,6 +1,6 @@
 # dissimil8or
 
-An unofficial firmware extension for the Rossum Electro-Music Assimil8or.
+An unofficial firmware extension for the Rossum Electro-Music Assimil8or based on the great [Tallent Edition](https://github.com/brandon-tallent/assimil8or-extended-firmware) by Brandon Tallent.
 
 New features added by me:
 
